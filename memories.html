@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Garden Gift — Living ASCII Memories</title>
+    <link rel="icon" href="data:," />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      :root {
+        --bg-pitch: #050507;
+        --glass-bg: rgba(12, 12, 18, 0.72);
+        --glass-pill-bg: rgba(12, 12, 18, 0.58);
+        --pill-border: rgba(255, 194, 209, 0.25);
+        --pill-border-hover: rgba(255, 194, 209, 0.58);
+        --ivory: #fffdf7;
+        --pink-outer: #ffe3ec;
+        --pink-soft: #fda4af;
+        --muted: rgba(244, 244, 245, 0.62);
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background-color: var(--bg-pitch);
+        color: var(--ivory);
+        font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "SF Mono",
+          Menlo, Consolas, monospace;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      #portrait-canvas {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        touch-action: none;
+        cursor: crosshair;
+      }
+
+      .heart-return {
+        position: fixed;
+        z-index: 31;
+        top: max(18px, env(safe-area-inset-top));
+        left: max(14px, env(safe-area-inset-left));
+        display: inline-grid;
+        place-items: center;
+        min-height: 40px;
+        padding: 0 13px;
+        border: 1px solid var(--pill-border);
+        border-radius: 999px;
+        background: rgba(5, 5, 7, 0.76);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: var(--pink-outer);
+        font-family: inherit;
+        font-size: 0.75rem;
+        font-weight: 600;
+        line-height: 1.2;
+        text-decoration: none;
+        white-space: nowrap;
+        touch-action: manipulation;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+        transition: border-color 0.2s ease, color 0.2s ease;
+      }
+
+      .heart-return:is(:hover, :focus-visible) {
+        border-color: var(--pill-border-hover);
+        color: var(--ivory);
+        outline: none;
+      }
+
+      .memory-header {
+        position: fixed;
+        z-index: 25;
+        top: max(20px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        pointer-events: none;
+        max-width: calc(100vw - 240px);
+      }
+
+      .memory-title {
+        font-size: 0.76rem;
+        font-weight: 500;
+        letter-spacing: 0.10em;
+        color: rgba(255, 228, 230, 0.84);
+        text-shadow: 0 1px 12px rgba(5, 5, 7, 0.95);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+
+      .memory-caption {
+        margin-top: 3px;
+        font-size: 0.66rem;
+        letter-spacing: 0.12em;
+        color: rgba(212, 212, 216, 0.56);
+        text-shadow: 0 1px 10px rgba(5, 5, 7, 0.95);
+        white-space: nowrap;
+      }
+
+      /* Bottom Frosted-Glass Pill Dock */
+      .controls-dock {
+        position: fixed;
+        z-index: 32;
+        bottom: max(22px, env(safe-area-inset-bottom));
+        left: 50%;
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        max-width: calc(100vw - 20px);
+        pointer-events: none;
+      }
+
+      .pill-bar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: nowrap;
+        gap: 5px;
+        padding: 4px;
+        border-radius: 999px;
+        border: 1px solid var(--pill-border);
+        background: var(--glass-pill-bg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.58),
+          inset 0 0 12px rgba(255, 253, 247, 0.04);
+        pointer-events: auto;
+      }
+
+      .pill-btn {
+        appearance: none;
+        -webkit-appearance: none;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--muted);
+        font-family: inherit;
+        font-size: 0.74rem;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+        min-height: 36px;
+        padding: 0 12px;
+        cursor: pointer;
+        white-space: nowrap;
+        touch-action: manipulation;
+        transition: color 0.18s ease, background-color 0.18s ease,
+          border-color 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      .pill-btn[hidden] {
+        display: none;
+      }
+
+      .pill-btn:is(:hover, :focus-visible) {
+        color: var(--ivory);
+        border-color: rgba(255, 194, 209, 0.34);
+        outline: none;
+      }
+
+      .pill-btn.is-active {
+        color: var(--ivory);
+        background: rgba(253, 164, 175, 0.14);
+        border-color: rgba(255, 194, 209, 0.52);
+        box-shadow: 0 0 14px rgba(253, 164, 175, 0.22);
+      }
+
+      /* Collapsible Tuning Drawer */
+      .tune-drawer {
+        width: min(350px, calc(100vw - 24px));
+        padding: 14px 16px 12px;
+        border-radius: 16px;
+        border: 1px solid var(--pill-border);
+        background: var(--glass-bg);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72);
+        pointer-events: auto;
+        opacity: 0;
+        transform: translateY(8px) scale(0.98);
+        visibility: hidden;
+        transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease;
+      }
+
+      .tune-drawer.is-open {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+        visibility: visible;
+      }
+
+      .tune-drawer[hidden] {
+        display: none;
+      }
+
+      .tune-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 10px;
+        font-size: 0.70rem;
+        letter-spacing: 0.08em;
+        color: var(--pink-outer);
+      }
+
+      .tune-reset {
+        appearance: none;
+        border: 1px solid rgba(255, 194, 209, 0.22);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--muted);
+        font-family: inherit;
+        font-size: 0.66rem;
+        padding: 3px 9px;
+        cursor: pointer;
+      }
+
+      .tune-reset:is(:hover, :focus-visible) {
+        color: var(--ivory);
+        border-color: var(--pill-border-hover);
+      }
+
+      .tune-row {
+        display: grid;
+        grid-template-columns: 78px 1fr 40px;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
+        font-size: 0.68rem;
+        color: rgba(244, 244, 245, 0.78);
+      }
+
+      .tune-row:last-child {
+        margin-bottom: 0;
+      }
+
+      .tune-val {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        color: var(--pink-soft);
+      }
+
+      .tune-slider {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.14);
+        outline: none;
+        cursor: pointer;
+      }
+
+      .tune-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--pink-outer);
+        border: 1px solid rgba(253, 164, 175, 0.85);
+        box-shadow: 0 0 8px rgba(253, 164, 175, 0.55);
+      }
+
+      .tune-slider::-moz-range-thumb {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--pink-outer);
+        border: 1px solid rgba(253, 164, 175, 0.85);
+      }
+
+      /* Drag-and-drop overlay */
+      .drop-overlay {
+        position: fixed;
+        inset: 16px;
+        z-index: 50;
+        display: grid;
+        place-items: center;
+        border-radius: 22px;
+        border: 1.5px dashed rgba(253, 164, 175, 0.65);
+        background: rgba(5, 5, 7, 0.76);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        color: var(--pink-outer);
+        font-size: 0.88rem;
+        letter-spacing: 0.08em;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition: opacity 0.18s ease, visibility 0.18s ease;
+      }
+
+      .drop-overlay.is-active {
+        opacity: 1;
+        visibility: visible;
+      }
+
+      @media (max-width: 680px) {
+        .heart-return {
+          top: max(12px, env(safe-area-inset-top));
+          left: max(10px, env(safe-area-inset-left));
+          min-height: 34px;
+          padding: 0 11px;
+          font-size: 0.68rem;
+        }
+
+        .memory-header {
+          top: max(14px, env(safe-area-inset-top));
+          right: max(12px, env(safe-area-inset-right));
+          left: auto;
+          transform: none;
+          align-items: flex-end;
+          text-align: right;
+          max-width: calc(100vw - 132px);
+        }
+
+        .memory-title {
+          font-size: 0.68rem;
+        }
+
+        .memory-caption {
+          font-size: 0.60rem;
+        }
+
+        .controls-dock {
+          bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+          width: max-content;
+          max-width: calc(100vw - 14px);
+        }
+
+        .pill-bar {
+          max-width: 100%;
+          flex-wrap: wrap;
+        }
+
+        .pill-btn {
+          min-height: 36px;
+          padding: 0 10px;
+          font-size: 0.68rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas
+      id="portrait-canvas"
+      role="img"
+      aria-label="Interactive ASCII portrait showcase"
+    ></canvas>
+
+    <a class="heart-return" href="index.html?t=23.0" aria-label="Back to the heart"
+      >[ &larr; heart ]</a
+    >
+
+    <header class="memory-header" aria-live="polite">
+      <div id="memory-title" class="memory-title">memory 01</div>
+      <div id="memory-caption" class="memory-caption">you &amp; me</div>
+    </header>
+
+    <div id="controls-dock" class="controls-dock">
+      <section
+        id="tune-drawer"
+        class="tune-drawer"
+        aria-label="ASCII portrait calibration controls"
+        hidden
+      >
+        <div class="tune-head">
+          <span>[ calibration ]</span>
+          <button type="button" id="tune-reset" class="tune-reset">[ reset ]</button>
+        </div>
+        <label class="tune-row">
+          <span>Contrast</span>
+          <input
+            id="slider-contrast"
+            class="tune-slider"
+            type="range"
+            min="0.60"
+            max="2.00"
+            step="0.02"
+            value="1.14"
+          />
+          <span id="val-contrast" class="tune-val">1.14</span>
+        </label>
+        <label class="tune-row">
+          <span>Brightness</span>
+          <input
+            id="slider-brightness"
+            class="tune-slider"
+            type="range"
+            min="0.65"
+            max="1.45"
+            step="0.02"
+            value="1.02"
+          />
+          <span id="val-brightness" class="tune-val">1.02</span>
+        </label>
+        <label class="tune-row">
+          <span>Sharpness</span>
+          <input
+            id="slider-sharpness"
+            class="tune-slider"
+            type="range"
+            min="0.00"
+            max="1.80"
+            step="0.05"
+            value="0.92"
+          />
+          <span id="val-sharpness" class="tune-val">0.92</span>
+        </label>
+        <label class="tune-row">
+          <span>Sky Fade</span>
+          <input
+            id="slider-sky"
+            class="tune-slider"
+            type="range"
+            min="0.00"
+            max="1.00"
+            step="0.02"
+            value="0.78"
+          />
+          <span id="val-sky" class="tune-val">0.78</span>
+        </label>
+      </section>
+
+      <nav class="pill-bar" aria-label="Memory viewer controls">
+        <button type="button" id="btn-prev" class="pill-btn" hidden>[ &larr; prev ]</button>
+        <button type="button" id="btn-replay" class="pill-btn">[ replay ]</button>
+        <button type="button" id="btn-load" class="pill-btn">[ load photo ]</button>
+        <button
+          type="button"
+          id="btn-tune"
+          class="pill-btn"
+          aria-expanded="false"
+          aria-controls="tune-drawer"
+        >
+          [ tune ]
+        </button>
+        <button type="button" id="btn-next" class="pill-btn" hidden>[ next &rarr; ]</button>
+      </nav>
+    </div>
+
+    <input
+      id="photo-file-input"
+      type="file"
+      accept="image/jpeg,image/png,image/webp,image/*"
+      hidden
+    />
+
+    <div id="drop-overlay" class="drop-overlay" aria-hidden="true">
+      drop photo to render living ascii memory
+    </div>
+
+    <script type="module">
+      import { createAsciiPortrait } from "./js/ascii-portrait.js";
+
+      const canvas = document.getElementById("portrait-canvas");
+      const titleEl = document.getElementById("memory-title");
+      const captionEl = document.getElementById("memory-caption");
+      const btnPrev = document.getElementById("btn-prev");
+      const btnNext = document.getElementById("btn-next");
+      const btnReplay = document.getElementById("btn-replay");
+      const btnLoad = document.getElementById("btn-load");
+      const btnTune = document.getElementById("btn-tune");
+      const tuneDrawer = document.getElementById("tune-drawer");
+      const tuneReset = document.getElementById("tune-reset");
+      const fileInput = document.getElementById("photo-file-input");
+      const dropOverlay = document.getElementById("drop-overlay");
+      const controlsDock = document.getElementById("controls-dock");
+      const heartLink = document.querySelector(".heart-return");
+
+      const sliderContrast = document.getElementById("slider-contrast");
+      const sliderBrightness = document.getElementById("slider-brightness");
+      const sliderSharpness = document.getElementById("slider-sharpness");
+      const sliderSky = document.getElementById("slider-sky");
+      const valContrast = document.getElementById("val-contrast");
+      const valBrightness = document.getElementById("val-brightness");
+      const valSharpness = document.getElementById("val-sharpness");
+      const valSky = document.getElementById("val-sky");
+
+      const params = new URLSearchParams(window.location.search);
+      const tParam = params.get("t");
+      const fixedTime =
+        tParam !== null && !Number.isNaN(Number(tParam)) ? Number(tParam) : undefined;
+      const keyParam = params.get("key");
+
+      let defaultsForActive = {
+        contrast: 1.24,
+        brightness: 1.04,
+        sharpness: 0.85,
+        skySuppression: 0.76,
+      };
+
+      function syncSliders(tuning) {
+        sliderContrast.value = tuning.contrast.toFixed(2);
+        sliderBrightness.value = tuning.brightness.toFixed(2);
+        sliderSharpness.value = tuning.sharpness.toFixed(2);
+        sliderSky.value = tuning.skySuppression.toFixed(2);
+        valContrast.textContent = Number(sliderContrast.value).toFixed(2);
+        valBrightness.textContent = Number(sliderBrightness.value).toFixed(2);
+        valSharpness.textContent = Number(sliderSharpness.value).toFixed(2);
+        valSky.textContent = Number(sliderSky.value).toFixed(2);
+      }
+
+      const portrait = createAsciiPortrait(canvas, {
+        fixedTime,
+        initialKey: keyParam,
+        onPortraitChange(spec, index, total, tuning) {
+          defaultsForActive = {
+            contrast: spec.contrast ?? 1.24,
+            brightness: spec.brightness ?? 1.04,
+            sharpness: spec.sharpness ?? 0.85,
+            skySuppression: spec.skySuppression ?? 0.76,
+          };
+          const multi = total > 1;
+          btnPrev.hidden = !multi;
+          btnNext.hidden = !multi;
+          const prefix = multi ? `${String(index + 1).padStart(2, "0")}/${String(total).padStart(2, "0")} · ` : "";
+          titleEl.textContent = `${prefix}${spec.title || "Living Memory"}`;
+          const metaParts = [spec.date, spec.caption].filter(Boolean);
+          captionEl.textContent = metaParts.join(" — ");
+          syncSliders(tuning);
+        },
+      });
+
+      portrait.start();
+
+      // Clean public API for future secret 4th locket compartment integration
+      window.ASCIIPortrait = {
+        loadByKey: (key) => portrait.loadByKey(key),
+        setPortraits: (list, opts) => portrait.setPortraits(list, opts),
+        replay: () => portrait.replay(),
+        next: () => portrait.next(),
+        prev: () => portrait.prev(),
+        updateTuning: (patch) => portrait.updateTuning(patch),
+        getStats: () => portrait.getStats(),
+      };
+
+      // Prevent dock interactions from deflecting canvas glyphs
+      const blockEvents = ["pointerdown", "pointermove", "touchstart", "touchmove", "click"];
+      for (const ev of blockEvents) {
+        controlsDock.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+      }
+
+      btnReplay.addEventListener("click", () => portrait.replay());
+      btnPrev.addEventListener("click", () => portrait.prev());
+      btnNext.addEventListener("click", () => portrait.next());
+      btnLoad.addEventListener("click", () => fileInput.click());
+
+      fileInput.addEventListener("change", () => {
+        if (fileInput.files && fileInput.files[0]) {
+          portrait.loadFile(fileInput.files[0]);
+          fileInput.value = "";
+        }
+      });
+
+      function setTuneOpen(open) {
+        btnTune.classList.toggle("is-active", open);
+        btnTune.setAttribute("aria-expanded", open ? "true" : "false");
+        if (open) {
+          tuneDrawer.hidden = false;
+          void tuneDrawer.offsetWidth;
+          tuneDrawer.classList.add("is-open");
+        } else {
+          tuneDrawer.classList.remove("is-open");
+          window.setTimeout(() => {
+            if (!tuneDrawer.classList.contains("is-open")) {
+              tuneDrawer.hidden = true;
+            }
+          }, 200);
+        }
+      }
+
+      btnTune.addEventListener("click", () => {
+        const isOpen = btnTune.getAttribute("aria-expanded") === "true";
+        setTuneOpen(!isOpen);
+      });
+
+      const onSliderInput = () => {
+        const patch = {
+          contrast: Number(sliderContrast.value),
+          brightness: Number(sliderBrightness.value),
+          sharpness: Number(sliderSharpness.value),
+          skySuppression: Number(sliderSky.value),
+        };
+        valContrast.textContent = patch.contrast.toFixed(2);
+        valBrightness.textContent = patch.brightness.toFixed(2);
+        valSharpness.textContent = patch.sharpness.toFixed(2);
+        valSky.textContent = patch.skySuppression.toFixed(2);
+        portrait.updateTuning(patch);
+      };
+
+      for (const sl of [sliderContrast, sliderBrightness, sliderSharpness, sliderSky]) {
+        sl.addEventListener("input", onSliderInput);
+      }
+
+      tuneReset.addEventListener("click", () => {
+        syncSliders(defaultsForActive);
+        portrait.updateTuning(defaultsForActive);
+      });
+
+      // Drag and drop image file anywhere onto window
+      let dragDepth = 0;
+      window.addEventListener("dragenter", (e) => {
+        e.preventDefault();
+        dragDepth++;
+        dropOverlay.classList.add("is-active");
+      });
+      window.addEventListener("dragover", (e) => {
+        e.preventDefault();
+      });
+      window.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) {
+          dropOverlay.classList.remove("is-active");
+        }
+      });
+      window.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        dropOverlay.classList.remove("is-active");
+        const file = e.dataTransfer?.files?.[0];
+        if (file) {
+          portrait.loadFile(file);
+        }
+      });
+
+      // Follow one finger from contact through release without interrupting the silk ripple.
+      let swipe = null;
+      canvas.addEventListener("pointerdown", (e) => {
+        if (e.pointerType !== "touch") return;
+        swipe = e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp } : null;
+      });
+      canvas.addEventListener("pointerup", (e) => {
+        if (!swipe || e.pointerId !== swipe.id) return;
+        const dt = e.timeStamp - swipe.time;
+        const dx = e.clientX - swipe.x;
+        const dy = e.clientY - swipe.y;
+        swipe = null;
+        if (dt <= 650 && Math.abs(dx) > 78 && Math.abs(dx) > Math.abs(dy) * 2.2) {
+          if (dx < 0) portrait.next();
+          else portrait.prev();
+        }
+      });
+      canvas.addEventListener("pointercancel", (e) => {
+        if (e.pointerId === swipe?.id) swipe = null;
+      });
+
+      // Keyboard controls: R replay, Space pause, Left/Right nav, Escape closes drawer
+      window.addEventListener("keydown", (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.code === "KeyR") {
+          portrait.replay();
+        } else if (e.code === "Space" && !e.target.closest?.("button, input")) {
+          e.preventDefault();
+          portrait.togglePause();
+        } else if (e.code === "ArrowRight") {
+          portrait.next();
+        } else if (e.code === "ArrowLeft") {
+          portrait.prev();
+        } else if (e.code === "Escape") {
+          setTuneOpen(false);
+        }
+      });
+
+      // Smooth fade exit on [ <- heart ]
+      let exitFade = null;
+      heartLink.addEventListener("click", (event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          event.shiftKey ||
+          matchMedia("(prefers-reduced-motion: reduce)").matches
+        ) {
+          return;
+        }
+        event.preventDefault();
+        if (exitFade) return;
+        exitFade = document.body.animate([{ opacity: 1 }, { opacity: 0 }], {
+          duration: 250,
+          easing: "ease-in-out",
+          fill: "forwards",
+        });
+        exitFade.onfinish = () => location.assign(heartLink.href);
+      });
+      window.addEventListener("pageshow", (event) => {
+        if (!event.persisted || !exitFade) return;
+        exitFade.onfinish = null;
+        exitFade.cancel();
+        exitFade = null;
+      });
+    </script>
+  </body>
+</html>

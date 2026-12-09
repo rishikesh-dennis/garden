@@ -180,6 +180,56 @@ body {
   pointer-events: none;
 }
 
+.flower-passkey-slip {
+  position: fixed;
+  left: 50%;
+  bottom: 86px;
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  padding: 4px 8px 4px 14px;
+  transform: translateX(-50%);
+  border: 1px solid rgb(253 164 175 / 45%);
+  border-radius: 12px;
+  background: #10090f;
+  color: #ffe4e6;
+  box-shadow: 0 0 18px rgb(253 164 175 / 18%), 0 6px 18px #0008;
+  font: 0.76rem/1.45 "JetBrains Mono", Consolas, monospace;
+}
+
+.flower-passkey-slip[hidden] { display: none; }
+.flower-passkey-slip strong { color: #fef08a; white-space: nowrap; }
+.flower-passkey-slip button {
+  flex: none;
+  min-width: 36px;
+  min-height: 38px;
+  color: #fda4af;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.flower-passkey-slip button:is(:hover, :focus-visible) { background: #30202a; color: #fff5f8; }
+.flower-passkey-slip.is-falling { animation: petal-slip-fall 720ms ease-out both; }
+@keyframes petal-slip-fall {
+  0% { opacity: 0; transform: translate(-50%, -65px) rotate(-6deg); }
+  55% { opacity: 1; transform: translate(-50%, -15px) rotate(2deg); }
+  100% { opacity: 1; transform: translateX(-50%) rotate(0); }
+}
+
+@media (max-width: 720px) {
+  .flower-passkey-slip { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flower-passkey-slip.is-falling { animation: none; }
+}
+
 .flower-switcher--color {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(5, 5, 7, 0.72);

@@ -54,6 +54,25 @@ export const KEEPSAKES_DATA = [
   },
 ];
 
+// Keys are lowercase and trimmed. Each entry names the destination of one unlock.
+export const PASSKEYS_DATA = {
+  us4ever: {
+    type: "route",
+    url: "memories.html?key=us4ever",
+    label: "our memories",
+  },
+};
+
+const INNER_CHAMBER = {
+  id: "inner-chamber",
+  label: "[ · · · ]",
+  title: "inner chamber",
+  subtitle: "whisper a passkey...",
+  accentColor: "#fda4af",
+};
+const INNER_REVEAL = .42;
+const INNER_LABEL_Y = .826;
+
 const COMPARTMENT_CARDS = new Map([
   ["letters", LETTERS_DATA],
   ["keepsakes", KEEPSAKES_DATA],
@@ -1616,6 +1635,7 @@ export function createHomeHeart(canvas, userOptions = {}) {
       pointerInfluence,
       timeSinceLastPointerMove: timeSinceLastPointer,
       hingeProgress: locket?.progress() ?? 0,
+      chamberOpeningAngle: locket?.chamberAngle() ?? 0,
       openCompartment: locket?.openId() ?? null,
       viewW,
       viewH,
@@ -1926,8 +1946,10 @@ function buildLocketArt(scene, config) {
   clasp.ctx.clip(silhouette);
   drawLocketClasp(clasp.ctx, 0, 0, r, CLASP_SECONDS);
   const chambers = locketChambers(r, config.compartments);
+  const innerZone = new Path2D();
+  innerZone.rect(-.31 * r, .69 * r, .62 * r, .37 * r);
   const art = {
-    ...scene, half, contour, silhouette, rim: scalePath(silhouette, .988), shell, clasp: clasp.canvas, chambers,
+    ...scene, half, contour, silhouette, rim: scalePath(silhouette, .988), shell, clasp: clasp.canvas, chambers, innerZone,
     hinge: Math.max(...contour.map(p => p.x)),
     // This identity-transform context uses local CSS pixels for every hit test.
     hit: document.createElement("canvas").getContext("2d"),
@@ -1935,13 +1957,13 @@ function buildLocketArt(scene, config) {
   return Object.assign(art, engraveChambers(art, config));
 }
 
-function poseLocket(art, progress) {
+function poseLocket(art, progress, chamberAngle) {
   const { w, h, cx, cy, r, hinge, contour } = art;
   const wide = smoothstep(480, 980, w);
   const radians = Math.PI / 180;
   const clearanceAngle = lerp(109, 117, wide) * radians;
   // Reserve the same cavity width, with about 7% less lateral travel at full swing.
-  const theta = progress * lerp(104.1, 111.15, wide) * radians;
+  const theta = progress * (lerp(104.1, 111.15, wide) + chamberAngle) * radians;
   const lens = 5.2 * hinge;
   const cosine = Math.cos(theta), sine = Math.sin(theta);
   // Rotate about each fixed outer pin. The free edge comes towards the viewer.
@@ -2099,6 +2121,15 @@ function paintLocket(art, pose, progress, hover, t, aura, g) {
       glowLocketEdge(g, ch.path, sheen, r, .67 * cavityAlpha);
       if (selected) glowLocketEdge(g, ch.path, ch.item.accentColor, r, .86 * cavityAlpha);
     }
+    if (progress > INNER_REVEAL) {
+      const selected = hover === INNER_CHAMBER.id;
+      const beat = (.5 + .5 * Math.sin(t * Math.PI * 1.9)) ** 4;
+      const size = clamp(r * .047, 10.6, 14);
+      g.globalAlpha = (selected ? 1 : .72 + .24 * beat) * smoothstep(INNER_REVEAL, .65, progress);
+      g.font = `600 ${size}px ${FONT_FAMILY}`;
+      g.fillStyle = selected ? INNER_CHAMBER.accentColor : "#71717a";
+      g.fillText(INNER_CHAMBER.label, 0, INNER_LABEL_Y * r);
+    }
     g.restore();
     glowLocketEdge(g, art.rim, rimLight, r, .66 * cavityAlpha);
     if (auraLight) glowLocketEdge(g, art.rim, auraLight, r, .20 * aura.influence * cavityAlpha);
@@ -2156,7 +2187,7 @@ function paintLocket(art, pose, progress, hover, t, aura, g) {
   g.restore();
 }
 
-function makeLocketPortal(canvas, notes) {
+function makeLocketPortal(canvas, notes, onOutside) {
   const dialog = document.createElement("dialog");
   dialog.className = "heart-locket-portal";
   // Keep the default portal usable by any page that imports createHomeHeart.
@@ -2215,6 +2246,19 @@ function makeLocketPortal(canvas, notes) {
       .heart-locket-portal .locket-pages output { color: #e7cdda; font-size: 12px; font-variant-numeric: tabular-nums; }
       .heart-locket-portal [hidden] { display: none; }
       .heart-locket-portal :is(button, textarea):focus-visible { outline: 1px dashed var(--accent); outline-offset: 2px; }
+      .heart-locket-portal.is-inner-chamber { width: min(356px, calc(100% - 46px)); }
+      .heart-locket-portal .locket-passkey input {
+        display: block; box-sizing: border-box; width: 100%; min-height: 43px; margin: 0 auto 6px; padding: 6px 12px;
+        background: #100d12; border: 1px solid #63404f; border-radius: 6px;
+        color: #fff5f8; font: 16px/1.35 Consolas, Menlo, monospace; text-align: center;
+        user-select: text; -webkit-user-select: text;
+      }
+      .heart-locket-portal .locket-passkey input:focus { outline: 1px solid var(--accent); outline-offset: 2px; }
+      .heart-locket-portal .locket-passkey input::placeholder { color: #896875; }
+      .heart-locket-portal .locket-passkey .locket-feedback { min-height: 1.55em; margin: 3px 0 5px; color: #c5899f; }
+      .heart-locket-portal .locket-passkey .locket-feedback.is-opening { color: #fecdd3; }
+      .heart-locket-portal .locket-passkey-actions { display: flex; justify-content: center; gap: 8px; }
+      .heart-locket-portal .locket-passkey-actions button { min-height: 39px; border-radius: 999px; border: 1px solid #533542; }
       @keyframes heart-portal-in { from { opacity: 0; } to { opacity: 1; } }
       @keyframes heart-portal-out { from { opacity: 1; } to { opacity: 0; } }
       @keyframes heart-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
@@ -2236,6 +2280,15 @@ function makeLocketPortal(canvas, notes) {
         <button type="button" data-turn="next">[ next → ]</button>
       </nav>
       <button type="button" class="locket-back" autofocus>[ ← back to heart ]</button>
+      <form class="locket-passkey" hidden>
+        <input type="text" aria-label="Passkey" aria-describedby="locket-passkey-feedback" placeholder="••••••••"
+          autocomplete="off" autocapitalize="none" spellcheck="false" />
+        <p id="locket-passkey-feedback" class="locket-feedback" role="status"></p>
+        <div class="locket-passkey-actions">
+          <button type="button" class="locket-passkey-back">[ ← back ]</button>
+          <button type="submit">[ unlock ]</button>
+        </div>
+      </form>
     </div>`;
   const border = dialog.querySelector(".locket-frame");
   const rule = "═".repeat(90), side = "║\n".repeat(65);
@@ -2254,8 +2307,66 @@ function makeLocketPortal(canvas, notes) {
   const prev = pages.querySelector('[data-turn="prev"]');
   const next = pages.querySelector('[data-turn="next"]');
   const back = dialog.querySelector(".locket-back");
+  const form = dialog.querySelector(".locket-passkey");
+  const passkeyInput = form.querySelector("input");
+  const feedback = form.querySelector(".locket-feedback");
+  const unlock = form.querySelector('[type="submit"]');
   let item = null, closeTimer = 0;
   let cards = [], cardIndex = 0;
+  let shake = null, unlockTimer = 0, routeFade = null, canvasFade = null;
+
+  function cancelUnlock() {
+    clearTimeout(unlockTimer);
+    unlockTimer = 0;
+    shake?.cancel();
+    if (routeFade) routeFade.onfinish = null;
+    routeFade?.cancel();
+    canvasFade?.cancel();
+    routeFade = canvasFade = null;
+  }
+
+  function submitPasskey(event) {
+    event.preventDefault();
+    if (item?.id !== INNER_CHAMBER.id || closeTimer || passkeyInput.readOnly) return;
+    const key = passkeyInput.value.trim().toLowerCase();
+    const entry = Object.hasOwn(PASSKEYS_DATA, key) ? PASSKEYS_DATA[key] : null;
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (entry?.type !== "route") {
+      feedback.textContent = "nothing stirs for that word...";
+      passkeyInput.setAttribute("aria-invalid", "true");
+      passkeyInput.focus();
+      if (!reducedMotion) {
+        shake?.cancel();
+        shake = dialog.animate([0, -5, 4, -3, 2, 0].map(x => ({ transform: `translateX(${x}px)` })),
+          { duration: 300, easing: "ease-out" });
+      }
+      return;
+    }
+
+    try {
+      const name = "garden_unlocked_passkeys";
+      const stored = JSON.parse(localStorage.getItem(name));
+      const keys = new Set(Array.isArray(stored) ? stored : []);
+      keys.add(key);
+      localStorage.setItem(name, JSON.stringify([...keys]));
+    } catch {
+      // A browser that blocks local storage can still open the destination.
+    }
+    shake?.cancel();
+    passkeyInput.removeAttribute("aria-invalid");
+    passkeyInput.readOnly = true;
+    unlock.disabled = true;
+    feedback.classList.add("is-opening");
+    feedback.textContent = "opening...";
+    feedback.setAttribute("aria-label", `opening ${entry.label}`);
+    unlockTimer = window.setTimeout(() => {
+      const fade = [{ opacity: 1 }, { opacity: 0 }];
+      const timing = { duration: reducedMotion ? 1 : 250, easing: "ease-in-out", fill: "forwards" };
+      canvasFade = canvas.animate(fade, timing);
+      routeFade = dialog.animate(fade, timing);
+      routeFade.onfinish = () => window.location.assign(entry.url);
+    }, 120);
+  }
 
   function renderCard() {
     const card = cards[cardIndex];
@@ -2279,16 +2390,29 @@ function makeLocketPortal(canvas, notes) {
   function finishClose() {
     clearTimeout(closeTimer);
     closeTimer = 0;
+    cancelUnlock();
     if (dialog.open) dialog.close();
     delete dialog.dataset.closing;
     item = null;
   }
   function close() {
     if (!dialog.open || closeTimer) return;
+    cancelUnlock();
     dialog.dataset.closing = "";
     closeTimer = window.setTimeout(finishClose, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 150);
   }
   back.addEventListener("click", close);
+  form.addEventListener("submit", submitPasskey);
+  form.querySelector(".locket-passkey-back").addEventListener("click", close);
+  passkeyInput.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    form.requestSubmit();
+  });
+  passkeyInput.addEventListener("input", () => {
+    passkeyInput.removeAttribute("aria-invalid");
+    feedback.textContent = "";
+  });
   prev.addEventListener("click", () => turnCard(-1));
   next.addEventListener("click", () => turnCard(1));
   note.addEventListener("input", () => { if (item) notes.set(item.id, note.value); });
@@ -2296,26 +2420,50 @@ function makeLocketPortal(canvas, notes) {
   dialog.addEventListener("click", e => {
     if (e.target !== dialog) return;
     const b = dialog.getBoundingClientRect();
-    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) close();
+    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) {
+      if (item?.id === INNER_CHAMBER.id && onOutside(e)) return;
+      close();
+    }
   });
   canvas.parentElement.append(dialog);
   return {
     id: () => item?.id ?? null,
+    closing: () => closeTimer !== 0,
     open(compartment) {
       if (dialog.open) return;
       item = compartment;
+      const inner = item.id === INNER_CHAMBER.id;
+      dialog.classList.toggle("is-inner-chamber", inner);
+      form.hidden = !inner;
+      emblem.hidden = note.parentElement.hidden = back.hidden = inner;
+      dialog.style.setProperty("--accent", item.accentColor);
+      dialog.setAttribute("aria-label", item.title);
+      if (inner) {
+        heading.textContent = item.title;
+        tag.textContent = item.subtitle;
+        tag.hidden = false;
+        pages.hidden = true;
+        form.reset();
+        passkeyInput.readOnly = unlock.disabled = false;
+        passkeyInput.removeAttribute("aria-invalid");
+        feedback.classList.remove("is-opening");
+        feedback.textContent = "";
+        feedback.removeAttribute("aria-label");
+        dialog.showModal();
+        passkeyInput.focus();
+        return;
+      }
       cards = COMPARTMENT_CARDS.get(item.id) ?? [];
       cardIndex = 0;
       const hasCards = cards.length > 0;
       copy.hidden = pages.hidden = !hasCards;
       note.hidden = hasCards;
       prev.disabled = next.disabled = cards.length < 2;
-      dialog.style.setProperty("--accent", item.accentColor);
-      dialog.setAttribute("aria-label", item.title);
       renderCard();
       dialog.showModal();
     },
     close,
+    reset: finishClose,
     destroy() { finishClose(); dialog.remove(); },
   };
 }
@@ -2328,6 +2476,7 @@ function createLocket(canvas, config, notes, paintShell) {
   let art = null, pose = null, portal = null, swing = null;
   let gardenFade = null;
   let progress = 0, hover = null, focus = null, pointer = null;
+  let chamberAngle = 0;
   const buttonMap = new Map();
 
   // Native fallback descendants make the painted regions reachable by keyboard.
@@ -2344,6 +2493,10 @@ function createLocket(canvas, config, notes, paintShell) {
   }
   button("wing", "Toggle locket doors (L)", toggle);
   for (const item of config.compartments.slice(0, 3)) button(item.id, item.label, () => open(item));
+  button(INNER_CHAMBER.id, INNER_CHAMBER.label, openInner);
+  const innerButton = buttonMap.get(INNER_CHAMBER.id);
+  innerButton.setAttribute("aria-label", INNER_CHAMBER.title);
+  innerButton.disabled = true;
   canvas.append(controls);
 
   function hit(x, y) {
@@ -2356,6 +2509,7 @@ function createLocket(canvas, config, notes, paintShell) {
     if (Math.abs(Math.abs(localX) - art.hinge) < 12 / pose.scale &&
         Math.abs(localY + .44 * art.r) < Math.max(16 / pose.scale, .13 * art.r)) return "wing";
     if (progress <= .16 || !art.hit.isPointInPath(art.silhouette, localX, localY)) return null;
+    if (art.hit.isPointInPath(art.innerZone, localX, localY)) return progress > INNER_REVEAL ? INNER_CHAMBER.id : null;
     return art.chambers.find(ch => art.hit.isPointInPath(ch.path, localX, localY))?.item.id ?? null;
   }
   function updateHover() {
@@ -2394,6 +2548,20 @@ function createLocket(canvas, config, notes, paintShell) {
     });
     gardenFade.onfinish = () => window.location.assign("garden.html");
   }
+  function showPortal(item) {
+    portal ??= makeLocketPortal(canvas, notes, e => {
+      if (!art) return false;
+      const p = point(e);
+      if (hit(p.x, p.y) !== "wing") return false;
+      toggle();
+      return true;
+    });
+    portal.open(item);
+  }
+  function openInner() {
+    if (progress <= INNER_REVEAL || portal?.id() || gardenFade || swing?.to === 0) return;
+    showPortal(INNER_CHAMBER);
+  }
   function open(item) {
     if (progress <= .16 || portal?.id() || gardenFade) return;
     if (typeof config.onOpenCompartment === "function") {
@@ -2404,21 +2572,23 @@ function createLocket(canvas, config, notes, paintShell) {
       enterGarden();
       return;
     }
-    portal ??= makeLocketPortal(canvas, notes);
-    portal.open(item);
+    showPortal(item);
   }
   canvas.addEventListener("pointermove", move, options);
   canvas.addEventListener("pointerdown", move, options);
   canvas.addEventListener("pointerleave", leave, options);
   canvas.addEventListener("pointercancel", leave, options);
   window.addEventListener("pageshow", e => {
-    if (e.persisted) cancelGardenFade();
+    if (!e.persisted) return;
+    cancelGardenFade();
+    portal?.reset();
   }, options);
   canvas.addEventListener("click", e => {
     if (!art || e.button !== 0 || e.target !== canvas) return;
     const p = point(e);
     const id = hit(p.x, p.y);
     if (id === "wing") toggle();
+    else if (id === INNER_CHAMBER.id) openInner();
     else if (id) open(art.chambers.find(ch => ch.item.id === id).item);
   }, options);
   canvas.addEventListener("dblclick", e => {
@@ -2427,8 +2597,9 @@ function createLocket(canvas, config, notes, paintShell) {
     if (hit(p.x, p.y)) e.stopImmediatePropagation();
   }, { ...options, capture: true });
   window.addEventListener("keydown", e => {
-    if (e.code !== "KeyL" || e.repeat || e.altKey || e.ctrlKey || e.metaKey ||
-        e.target.closest?.("textarea, input, [contenteditable=true]")) return;
+    if (e.code !== "KeyL" || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+    const editing = e.target.closest?.("textarea, input, [contenteditable=true]");
+    if (editing && !(portal?.id() === INNER_CHAMBER.id && e.key === "L")) return;
     e.preventDefault();
     toggle();
   }, options);
@@ -2436,28 +2607,34 @@ function createLocket(canvas, config, notes, paintShell) {
   return {
     ready: () => !!art,
     progress: () => progress,
+    chamberAngle: () => chamberAngle,
     openId: () => portal?.id() ?? null,
     invalidate() { art = pose = null; },
     layout(scene) { art = buildLocketArt(scene, config); },
     draw(age, frameDelta, elapsedTime) {
       const previous = progress;
+      const previousAngle = chamberAngle;
       if (swing) {
         swing.age = Math.min(swing.age + Math.min(frameDelta, .033), swing.duration);
         progress = lerp(swing.from, swing.to, easeOutCubic(swing.age / swing.duration));
       } else {
         progress = easeOutCubic((age - CLASP_SECONDS) / SWING_SECONDS);
       }
-      if (!pose || progress !== previous) {
-        pose = poseLocket(art, progress);
+      const targetAngle = portal?.id() === INNER_CHAMBER.id && !portal.closing() && swing?.to !== 0 ? 7 : 0;
+      chamberAngle = lerp(chamberAngle, targetAngle, 1 - Math.exp(-12 * Math.min(frameDelta, .08)));
+      if (Math.abs(chamberAngle - targetAngle) < .03) chamberAngle = targetAngle;
+      if (!pose || progress !== previous || chamberAngle !== previousAngle) {
+        pose = poseLocket(art, progress, chamberAngle);
         updateHover();
         for (const ch of art.chambers) {
           const x = art.cx + ch.x * art.r * pose.scale, y = art.cy + ch.labelY * art.r * pose.scale;
           buttonMap.get(ch.item.id).disabled = hit(x, y) !== ch.item.id;
         }
+        innerButton.disabled = hit(art.cx, art.cy + INNER_LABEL_Y * art.r * pose.scale) !== INNER_CHAMBER.id;
         buttonMap.get("wing").setAttribute("aria-expanded", String(progress > .12));
       }
       const aura = paintShell(art, pose, frameDelta);
-      paintLocket(art, pose, progress, hover || focus, elapsedTime, aura, ctx);
+      paintLocket(art, pose, progress, focus === INNER_CHAMBER.id ? focus : hover || focus, elapsedTime, aura, ctx);
     },
     destroy() {
       cancelGardenFade();

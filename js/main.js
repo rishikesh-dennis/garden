@@ -7,6 +7,15 @@ import {
   isRoseMode,
 } from "./flora.js";
 
+// Add another exact flower mode and its clue here to hide more passkeys.
+const FLOWER_PASSKEY_SECRETS = {
+  carnations: {
+    passkey: "us4ever",
+    message: "a pink petal settles with a whisper",
+  },
+};
+const DISCOVERED_PASSKEYS_STORAGE = "garden_discovered_passkeys";
+
 const canvas = document.getElementById("garden-canvas");
 const ctx = canvas ? canvas.getContext("2d") : null;
 const dockEl = document.getElementById("switcher-dock") || document.querySelector(".switcher-dock");
@@ -14,6 +23,8 @@ const switcherEl = document.getElementById("flower-switcher");
 const subtitleEl = document.getElementById("flower-subtitle");
 const colorDockEl = document.getElementById("color-switcher-dock");
 const colorSwitcherEl = document.getElementById("carnation-color-switcher");
+const clueSlip = document.getElementById("flower-passkey-slip");
+const clueMessage = clueSlip?.querySelector(".flower-passkey-message");
 
 const state = {
   width: document.documentElement.clientWidth || window.innerWidth,
@@ -45,6 +56,99 @@ const interaction = {
 };
 
 const flora = createFlora(state.width, state.height);
+
+let shakeCharge = 0;
+let clueSparks = [];
+const dismissedClues = new Set();
+const discoveredPasskeys = new Set();
+try {
+  const stored = JSON.parse(localStorage.getItem(DISCOVERED_PASSKEYS_STORAGE));
+  if (Array.isArray(stored)) stored.forEach(key => discoveredPasskeys.add(key));
+} catch {
+  // The clue remains usable when local storage is unavailable.
+}
+
+function showFlowerClue(secret, falling = false) {
+  if (!clueSlip || !clueMessage || dismissedClues.has(secret.passkey)) return;
+  const key = document.createElement("strong");
+  key.textContent = `passkey: ${secret.passkey}`;
+  clueMessage.replaceChildren(`✿ ${secret.message} — `, key);
+  clueSlip.dataset.passkey = secret.passkey;
+  clueSlip.classList.toggle("is-falling", falling);
+  clueSlip.hidden = false;
+}
+
+clueSlip?.querySelector("button")?.addEventListener("click", () => {
+  dismissedClues.add(clueSlip.dataset.passkey);
+  clueSlip.hidden = true;
+});
+
+function resetFlowerClue() {
+  shakeCharge = 0;
+  clueSparks = [];
+  if (clueSlip) {
+    clueSlip.classList.remove("is-falling");
+    clueSlip.hidden = true;
+  }
+}
+
+function chargeFlowerClue(x, y, vx, vy, dt) {
+  const secret = FLOWER_PASSKEY_SECRETS[flora.getMode()];
+  if (!secret || pendingModeId || state.paused || interaction.isOrbitDragging ||
+      discoveredPasskeys.has(secret.passkey) || Math.hypot(vx, vy) < 55) return;
+
+  const blooms = flora.getBloomAnchors().filter(bloom => bloom.kind !== "bud");
+  if (!blooms.length) return;
+  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+  for (const { screenX, screenY, scale } of blooms) {
+    const reach = Math.max(42, scale * 1.55);
+    left = Math.min(left, screenX - reach);
+    right = Math.max(right, screenX + reach);
+    top = Math.min(top, screenY - reach);
+    bottom = Math.max(bottom, screenY + reach);
+  }
+  if (x < left || x > right || y < top || y > bottom) return;
+
+  shakeCharge = Math.min(1, shakeCharge + Math.min(dt, 0.075) / 3.45);
+  if (shakeCharge < 1) return;
+
+  discoveredPasskeys.add(secret.passkey);
+  try {
+    localStorage.setItem(DISCOVERED_PASSKEYS_STORAGE, JSON.stringify([...discoveredPasskeys]));
+  } catch {
+    // Access to the open page is enough to read the clue.
+  }
+  showFlowerClue(secret, true);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  clueSparks = Array.from({ length: 42 }, (_, i) => {
+    const bloom = blooms[i % blooms.length];
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 30 + Math.random() * 105;
+    return {
+      x: bloom.screenX, y: bloom.screenY, age: 0, life: .65 + Math.random() * .6,
+      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 45,
+      color: i % 3 ? "#fef08a" : "#fda4af", glyph: "✧·+*"[i % 4],
+    };
+  });
+}
+
+function paintClueSparks(dt) {
+  if (!clueSparks.length) return;
+  ctx.save();
+  ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+  ctx.globalCompositeOperation = "screen";
+  ctx.font = "bold 13px Consolas, monospace";
+  for (const spark of clueSparks) {
+    spark.age += dt;
+    if (spark.age >= spark.life) continue;
+    ctx.globalAlpha = .85 * (1 - spark.age / spark.life);
+    ctx.fillStyle = spark.color;
+    ctx.fillText(spark.glyph, spark.x + spark.vx * spark.age,
+      spark.y + spark.vy * spark.age + 45 * spark.age ** 2);
+  }
+  ctx.restore();
+  clueSparks = clueSparks.filter(spark => spark.age < spark.life);
+}
 
 function resizeCanvas() {
   if (!canvas || !ctx) {
@@ -99,6 +203,7 @@ function updatePointer(clientX, clientY, isTouchInput = false) {
     interaction.ptrVx = interaction.ptrVx * 0.45 + instVx * 0.55;
     interaction.ptrVy = interaction.ptrVy * 0.45 + instVy * 0.55;
     interaction.pointerSpeed = Math.hypot(interaction.ptrVx, interaction.ptrVy);
+    chargeFlowerClue(pos.x, pos.y, instVx, instVy, dt);
   } else {
     interaction.ptrVx = 0;
     interaction.ptrVy = 0;
@@ -563,6 +668,8 @@ function applyModeAndReplay(modeId) {
     flora.setMode(modeId);
   }
   replayGrowth();
+  const secret = FLOWER_PASSKEY_SECRETS[modeId];
+  if (secret && discoveredPasskeys.has(secret.passkey) && clueSlip?.hidden) showFlowerClue(secret);
 }
 
 function selectSpecies(modeId) {
@@ -582,6 +689,7 @@ function selectSpecies(modeId) {
 function selectFlowerMode(modeId) {
   const current = pendingModeId || (flora.getMode ? flora.getMode() : null);
   const sameMode = current === modeId;
+  if (!sameMode) resetFlowerClue();
   syncSwitcherUI(modeId, { immediate: frozenTime !== null || sameMode });
 
   if (switchTimer) {
@@ -692,6 +800,8 @@ if (switcherEl) {
     flora.setMode(initialMode);
   }
   syncSwitcherUI(flora.getMode ? flora.getMode() : initialMode, { immediate: true });
+  const initialSecret = FLOWER_PASSKEY_SECRETS[initialMode];
+  if (initialSecret && discoveredPasskeys.has(initialSecret.passkey)) showFlowerClue(initialSecret);
 }
 
 let lastTimestamp = 0;
@@ -732,6 +842,7 @@ function animate(timestamp) {
 
   flora.update(dt, state.time, state.width, state.height, interaction);
   flora.render(ctx, state.time);
+  paintClueSparks(dt);
 
   requestAnimationFrame(animate);
 }
