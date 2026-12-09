@@ -132,13 +132,6 @@ const DENSITY_RAMP = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]; // . , : - = + * # % @
 const SCRAMBLE_POOL = ".,:-=+*#%@;~!?/\\|[]{}<>";
 const BLOCK_GLYPH_CHARS = [7, 8, 9, 6, 5]; // # % @ * +
 
-// Packed #050507 endian-safe background pixel
-const BG_U32 = (() => {
-  const b = new ArrayBuffer(4);
-  new Uint8Array(b).set([5, 5, 7, 255]);
-  return new Uint32Array(b)[0];
-})();
-
 const GAMMA_LUT = new Uint8Array(256);
 for (let i = 0; i < 256; i++) {
   GAMMA_LUT[i] = Math.min(255, Math.round(Math.pow(i / 255, 0.88) * 255));
@@ -207,6 +200,42 @@ function hash2D(ix, iy, seed) {
   return (n >>> 0) / 4294967296;
 }
 
+function colorRamp(stops) {
+  const ramp = new Uint8Array(256 * 3);
+  let segment = 0;
+  for (let i = 0; i < 256; i++) {
+    const position = i / 255;
+    if (position > stops[segment + 1][0]) segment++;
+    const [from, low] = stops[segment];
+    const [to, high] = stops[segment + 1];
+    const blend = (position - from) / (to - from);
+    for (let channel = 0; channel < 3; channel++) {
+      ramp[i * 3 + channel] = Math.round(lerp(low[channel], high[channel], blend));
+    }
+  }
+  return ramp;
+}
+
+const AURA_REACH = 1.2;
+const AURA_FALLOFF = 2 * 0.46 * 0.46;
+const AURA_TRACK_RATE = -60 * Math.log(1 - 0.075);
+const AURA_UP_SECONDS = 0.35;
+const AURA_DOWN_SECONDS = 0.8;
+const AURA_IDLE_SECONDS = 3.0;
+const MAX_AURA_GAIN = 0.45;
+
+// The backup's fixed upper-lobe key and view halfway vector.
+const KEY_LENGTH = Math.hypot(.52, .64, .56);
+const KEY_X = -.52 / KEY_LENGTH, KEY_Y = .64 / KEY_LENGTH, KEY_Z = .56 / KEY_LENGTH;
+const HALF_LENGTH = Math.hypot(KEY_X, KEY_Y, KEY_Z + 1);
+const HALF_X = KEY_X / HALF_LENGTH, HALF_Y = KEY_Y / HALF_LENGTH, HALF_Z = (KEY_Z + 1) / HALF_LENGTH;
+
+function liftRose(base, rose, blush, shimmer, gain) {
+  if (gain <= 0) return base;
+  const target = Math.max(base, lerp(rose, blush, shimmer));
+  return Math.min(255, Math.max(base * (1 + gain), lerp(base, target, clamp(gain * 1.45, 0, 0.82))));
+}
+
 // Implicit 3D heart function: (x^2 + (9/4)y^2 + z^2 - 1)^3 - x^2*z^3 - (9/80)y^2*z^3
 // Note: x = width [-1.25..1.25], y = front-back thickness depth, z = vertical [-1.05..1.25]
 function evalHeartImplicit(x, y, z) {
@@ -236,6 +265,10 @@ export function createHomeHeart(canvas, userOptions = {}) {
   if (typeof userOptions.onTextFadeComplete === "function") {
     config.onTextFadeComplete = userOptions.onTextFadeComplete;
   }
+  const waveRamp = colorRamp([
+    [0, config.colors.rimDeep], [.16, config.colors.rimDark], [.32, config.colors.midDeep],
+    [.44, config.colors.midCore], [.58, config.colors.midBright], [.80, config.colors.specRose], [1, [255, 228, 230]],
+  ]);
 
   let fixedTimeOpt =
     typeof userOptions.fixedTime === "number" && Number.isFinite(userOptions.fixedTime)
@@ -257,14 +290,21 @@ export function createHomeHeart(canvas, userOptions = {}) {
   // Pre-baked implicit heart geometry buffers per grid cell
   let insideMask = new Uint8Array(0);
   let heartDepth = new Float32Array(0);
-  let normX = new Float32Array(0);
-  let normY = new Float32Array(0);
-  let normZ = new Float32Array(0);
   let distC = new Float32Array(0);
   let coordHx = new Float32Array(0);
   let coordHz = new Float32Array(0);
   let edgeDist = new Float32Array(0);
   let vignetteMask = new Float32Array(0);
+  let phraseMask = new Float32Array(0);
+  let heartDither = new Float32Array(0);
+  let lobeLighting = new Float32Array(0);
+  let normX = new Float32Array(0);
+  let normY = new Float32Array(0);
+  let normZ = new Float32Array(0);
+  let shellProjection = null;
+  let shellX = new Float32Array(0);
+  let shellZoom = new Float32Array(0);
+  let shellBounds = null;
 
   // Per-frame cell accumulators (zero-GC)
   let cellR = new Uint8Array(0);
@@ -272,13 +312,15 @@ export function createHomeHeart(canvas, userOptions = {}) {
   let cellB = new Uint8Array(0);
   let cellGlyph = new Uint8Array(0);
   let cellAlpha = new Uint8Array(0);
+  let cellGloss = new Float32Array(0);
+  let rasterOffsets = new Int32Array(0);
+  let bloomOffsets = new Uint32Array(0);
 
-  // Supersampled 2x glyph atlas blitter & bright-pass 'screen' bloom
-  const GLYPH_SCALE = 2;
+  // Keep glyphs supersampled on desktop and match the backing DPR on mobile.
+  let rasterScale = 2;
   const spriteCanvas = document.createElement("canvas");
   const spriteCtx = spriteCanvas.getContext("2d", { willReadFrequently: true });
-  const glyphDX = new Array(ASCII_CHARS.length);
-  const glyphDY = new Array(ASCII_CHARS.length);
+  const glyphOffsets = new Array(ASCII_CHARS.length);
   const glyphAlphas = new Array(ASCII_CHARS.length);
   let glyphPadX = 4;
   let glyphPadY = 5;
@@ -286,7 +328,7 @@ export function createHomeHeart(canvas, userOptions = {}) {
   const frameCanvas = document.createElement("canvas");
   const frameCtx = frameCanvas.getContext("2d");
   let frameImageData = null;
-  let frameData = new Uint8ClampedArray(0);
+  let frameData = new Uint8Array(0);
   let frameU32 = new Uint32Array(0);
   let frameW = 0;
   let frameH = 0;
@@ -303,7 +345,9 @@ export function createHomeHeart(canvas, userOptions = {}) {
   let particles = []; // { sCol, sRow, tCol, tRow, delay, spin, arcSide, r0, g0, b0, rand }
 
   // Ambient code rain columns + rising ember sparks
-  let rainCols = [];
+  let drawRain = null;
+  let heartContour = [];
+  let closedSilhouette = null;
   const MAX_SPARKS = 64;
   const sparkActive = new Uint8Array(MAX_SPARKS);
   const sparkX = new Float32Array(MAX_SPARKS);
@@ -327,28 +371,59 @@ export function createHomeHeart(canvas, userOptions = {}) {
   let paused = false;
   let destroyed = false;
   let elapsed = fixedTimeOpt !== null ? fixedTimeOpt : 0;
+  // The atmosphere runs off a shared clock even when ?t= pins the choreography.
+  let elapsedTime = Math.max(0, elapsed);
   let lastTs = 0;
   let fadeCallbackFired = false;
   let locket = null;
   const locketNotes = new Map();
 
-  // Interactive cursor parallax & proximity ripple
+  // Keep the broad aura anchored to the most recent mouse or touch movement.
   const ptr = {
     x: 0,
     y: 0,
-    active: false,
-    normX: 0,
-    normY: 0,
-    smoothX: 0,
-    smoothY: 0,
-    rippleX: 0,
-    rippleY: 0,
-    rippleAge: 99,
   };
+  let timeSinceLastPointer = AURA_IDLE_SECONDS;
+  let idleFadeElapsed = AURA_DOWN_SECONDS;
+  let idleStartWeight = 0;
+  let pointerRamp = 0;
+  let pointerInfluence = 0;
+  let anchorX = 0;
+  let anchorY = 0;
+  const pointerAura = { x: 0, y: 0, influence: 0 };
+
+  function trackPointerAura(frameDelta, pose) {
+    const dt = Math.min(frameDelta, 0.1);
+    timeSinceLastPointer = Math.min(999, timeSinceLastPointer + dt);
+    const active = timeSinceLastPointer < AURA_IDLE_SECONDS;
+    const scale = pose?.scale ?? 1;
+    const reachX = Math.max(1, (pose?.extentX ?? 0) / (heartRadiusPx * AURA_REACH));
+    const reachY = Math.max(1, (pose?.extentY ?? 0) / (heartRadiusPx * AURA_REACH));
+    if (active) {
+      const x = clamp((ptr.x - centerX) / (heartRadiusPx * scale * reachX), -AURA_REACH, AURA_REACH);
+      const y = clamp((centerY - ptr.y) / (heartRadiusPx * scale * reachY), -AURA_REACH, AURA_REACH);
+      const follow = 1 - Math.exp(-AURA_TRACK_RATE * dt);
+      anchorX = lerp(anchorX, x, follow);
+      anchorY = lerp(anchorY, y, follow);
+      pointerRamp = clamp(pointerRamp + dt / AURA_UP_SECONDS, 0, 1);
+      pointerInfluence = easeOutCubic(pointerRamp);
+      idleFadeElapsed = 0;
+      idleStartWeight = pointerInfluence;
+    } else if (pointerInfluence > 0) {
+      idleFadeElapsed = Math.min(AURA_DOWN_SECONDS, idleFadeElapsed + dt);
+      pointerInfluence = idleStartWeight * (1 - easeOutCubic(idleFadeElapsed / AURA_DOWN_SECONDS));
+      pointerRamp = pointerInfluence;
+      if (pointerInfluence < 0.001) pointerInfluence = 0;
+    }
+    pointerAura.x = anchorX * reachX;
+    pointerAura.y = anchorY * reachY;
+    pointerAura.influence = pointerInfluence;
+    return pointerAura;
+  }
 
   function buildGlyphAtlas() {
-    const scW = cellW * GLYPH_SCALE;
-    const scH = cellH * GLYPH_SCALE;
+    const scW = cellW * rasterScale;
+    const scH = cellH * rasterScale;
     const gW = Math.max(10, Math.ceil(scW * 1.45) | 1);
     const gH = Math.max(12, Math.ceil(scH * 1.55) | 1);
     glyphPadX = (gW - 1) >> 1;
@@ -374,8 +449,7 @@ export function createHomeHeart(canvas, userOptions = {}) {
         if (data[i + 3] > 8) count++;
       }
 
-      const dxs = new Int16Array(count);
-      const dys = new Int16Array(count);
+      const offsets = new Int32Array(count);
       const als = new Uint8Array(count);
       const boost = gi <= 2 ? 1.45 : 1.18;
       let k = 0;
@@ -383,15 +457,13 @@ export function createHomeHeart(canvas, userOptions = {}) {
         for (let x = 0; x < gW; x++) {
           const a = data[(y * gW + x) * 4 + 3];
           if (a > 8) {
-            dxs[k] = x - cx0;
-            dys[k] = y - cy0;
+            offsets[k] = ((y - cy0) * frameW + x - cx0) * 4;
             als[k] = Math.min(255, Math.round(a * boost));
             k++;
           }
         }
       }
-      glyphDX[gi] = dxs;
-      glyphDY[gi] = dys;
+      glyphOffsets[gi] = offsets;
       glyphAlphas[gi] = als;
     }
   }
@@ -494,14 +566,16 @@ export function createHomeHeart(canvas, userOptions = {}) {
     const total = cols * rows;
     insideMask = new Uint8Array(total);
     heartDepth = new Float32Array(total);
-    normX = new Float32Array(total);
-    normY = new Float32Array(total);
-    normZ = new Float32Array(total);
     distC = new Float32Array(total);
     coordHx = new Float32Array(total);
     coordHz = new Float32Array(total);
     edgeDist = new Float32Array(total);
     vignetteMask = new Float32Array(total);
+    heartDither = new Float32Array(total);
+    lobeLighting = new Float32Array(total);
+    normX = new Float32Array(total);
+    normY = new Float32Array(total);
+    normZ = new Float32Array(total);
     heartCellsList = [];
 
     const invScale = 1 / Math.max(heartRadiusPx, 1);
@@ -557,6 +631,7 @@ export function createHomeHeart(canvas, userOptions = {}) {
       const idx = heartCellsList[hi];
       const row = (idx / cols) | 0;
       const col = idx - row * cols;
+      heartDither[idx] = (hash2D(col, row, 991) - .5) * .16;
 
       const dL = col > 0 ? heartDepth[idx - 1] : 0;
       const dR = col < cols - 1 ? heartDepth[idx + 1] : 0;
@@ -569,36 +644,44 @@ export function createHomeHeart(canvas, userOptions = {}) {
       const dU2 = row > 1 ? heartDepth[idx - cols * 2] : dU;
       const dD2 = row < rows - 2 ? heartDepth[idx + cols * 2] : dD;
 
-      const slopeX = (dR - dL) / dxWorld * 0.55 + ((dR2 - dL2) / (dxWorld * 2)) * 0.45;
+      const slopeXRaw = (dR - dL) / dxWorld * 0.55 + ((dR2 - dL2) / (dxWorld * 2)) * 0.45;
+      const cleftDamp = coordHz[idx] > 0.36 ? smoothstep(0.0, 0.08, Math.abs(coordHx[idx])) : 1.0;
+      const slopeX = slopeXRaw * cleftDamp;
       const slopeY = (dU - dD) / dyWorld * 0.55 + ((dU2 - dD2) / (dyWorld * 2)) * 0.45;
 
       // Blend slope normals with an analytical spherical cushion normal so lighting glides
-      // smoothly across the z=0 implicit seam with zero sharp topographic steps
+      // smoothly across the z=0 implicit seam and x=0 cleft with zero sharp steps
       const gnx = -slopeX * 0.58 + coordHx[idx] * 0.48;
       const gny = -slopeY * 0.58 + (coordHz[idx] - 0.24) * 0.48;
       const gnz = 1.24;
       const len = Math.hypot(gnx, gny, gnz) || 1.0;
-      normX[idx] = gnx / len;
-      normY[idx] = gny / len;
-      normZ[idx] = gnz / len;
+      const nx = gnx / len, ny = gny / len, nz = gnz / len;
+      normX[idx] = nx;
+      normY[idx] = ny;
+      normZ[idx] = nz;
+      const key = Math.max(0, nx * KEY_X + ny * KEY_Y + nz * KEY_Z);
+      const bounce = Math.max(0, nx * .45 + ny * .42 + nz * .48) * .36;
+      const halfway = Math.max(0, nx * HALF_X + ny * HALF_Y + nz * HALF_Z);
+      const depth = edgeDist[idx];
+      const satin = halfway ** 11 * (.36 + .64 * depth);
+      const rim = smoothstep(0, .52, depth);
+      lobeLighting[idx] = (.62 * key + .44 * bounce + .46 * satin) * (.40 + .60 * rim);
     }
 
-    // Soft darkened readability vignette right behind center block typography & phrase bands
-    const padC = 4.5;
-    const padR = 3.5;
-    const minVC = blockBounds.minCol - padC;
-    const maxVC = blockBounds.maxCol + padC;
-    const minVR = blockBounds.minRow - padR;
-    const maxVR = blockBounds.maxRow + padR;
+    // Soft feathered elliptical contrast cradle behind center block typography
+    const midVC = (blockBounds.minCol + blockBounds.maxCol) * 0.5;
+    const midVR = (blockBounds.minRow + blockBounds.maxRow) * 0.5;
+    const rxCradle = Math.max(10, (blockBounds.maxCol - blockBounds.minCol) * 0.54 + 4.5);
+    const ryCradle = Math.max(7, (blockBounds.maxRow - blockBounds.minRow) * 0.56 + 3.5);
     for (let row = 0; row < rows; row++) {
       const rowOff = row * cols;
+      const ey = (row - midVR) / ryCradle;
       for (let col = 0; col < cols; col++) {
         const idx = rowOff + col;
         if (!insideMask[idx]) continue;
-        const dx = col < minVC ? minVC - col : col > maxVC ? col - maxVC : 0;
-        const dy = row < minVR ? minVR - row : row > maxVR ? row - maxVR : 0;
-        const dist = Math.hypot(dx * 0.72, dy);
-        vignetteMask[idx] = 1 - smoothstep(0.0, 5.2, dist);
+        const ex = (col - midVC) / rxCradle;
+        const rad = Math.hypot(ex, ey);
+        vignetteMask[idx] = 1 - smoothstep(0.45, 1.38, rad);
       }
     }
   }
@@ -644,7 +727,7 @@ export function createHomeHeart(canvas, userOptions = {}) {
     activePhrases = [];
     const phrases = Array.isArray(config.phrases) ? config.phrases : HEART_CONFIG.phrases;
     const isPortrait = viewH > viewW * 1.15;
-    const fontPx = clamp(heartRadiusPx * (isPortrait ? 0.050 : 0.048), 7.8, 13.5);
+    const fontPx = clamp(heartRadiusPx * (isPortrait ? 0.044 : 0.048), 7.2, 13.5);
     phraseFontCss = `600 ${fontPx.toFixed(1)}px ${FONT_FAMILY}`;
     ctx.font = phraseFontCss;
 
@@ -750,17 +833,63 @@ export function createHomeHeart(canvas, userOptions = {}) {
   }
 
   function buildRainColumns() {
-    rainCols = [];
-    const strideCols = Math.max(2, Math.round(14 / cellW));
+    const rainCols = [];
+    const strideCols = Math.max(2, Math.round(9 / cellW));
     for (let c = 0; c < cols; c += strideCols) {
-      if (hash2D(c, 5, 401) < 0.38) continue;
+      const uX = Math.abs(((c + 0.5) / Math.max(1, cols)) * 2 - 1);
+      const edgeFade = 1 - smoothstep(0.76, 0.99, uX);
+      if (edgeFade <= 0.05 || hash2D(c, 5, 401) < 0.22) continue;
       rainCols.push({
         col: c,
-        speed: 4.5 + hash2D(c, 11, 401) * 9.5,
-        offset: hash2D(c, 17, 401) * rows * 2,
-        len: 7 + ((hash2D(c, 23, 401) * 14) | 0),
+        speed: 5.5 + hash2D(c, 11, 401) * 6.0, // 5.5 to 11.5 rows/sec
+        startRow: hash2D(c, 17, 401) * (rows + 20),
+        len: 7 + ((hash2D(c, 23, 401) * 10) | 0), // 7 to 16 cells
         bright: hash2D(c, 29, 401),
+        phase: c * 0.35 + hash2D(c, 37, 401) * 0.9,
+        edgeFade,
       });
+    }
+    drawRain = makeRainLayer({ rainCols, cellW, cellH, dpr, rows });
+  }
+
+  function buildPhraseMask() {
+    phraseMask = new Float32Array(cols * rows);
+    for (const phrase of activePhrases) {
+      const halfW = (phrase.text.length * phrase.fontPx * .38 + 15) / cellW;
+      const halfH = phrase.fontPx * 1.24 / cellH;
+      const x = phrase.x / cellW, y = phrase.y / cellH;
+      const left = Math.max(0, Math.floor(x - halfW));
+      const top = Math.max(0, Math.floor(y - halfH));
+      const right = Math.min(cols, Math.ceil(x + halfW));
+      const bottom = Math.min(rows, Math.ceil(y + halfH));
+      for (let row = top; row < bottom; row++) {
+        const dy = (row + .5 - y) / halfH;
+        for (let col = left; col < right; col++) {
+          const dx = (col + .5 - x) / halfW;
+          const idx = row * cols + col;
+          const weight = 1 - smoothstep(.08, 1, dx * dx + dy * dy);
+          phraseMask[idx] = Math.max(phraseMask[idx], weight);
+        }
+      }
+    }
+  }
+
+  function buildRasterOffsets() {
+    const bw = brightCanvas.width, bh = brightCanvas.height;
+    rasterOffsets = new Int32Array(cols * rows).fill(-1);
+    bloomOffsets = new Uint32Array(cols * rows);
+    for (let row = 0; row < rows; row++) {
+      const y = Math.round((row + .5) * cellH * rasterScale);
+      if (y < glyphPadY || y >= frameH - glyphPadY) continue;
+      const glowY = clamp(Math.floor(row * bh / rows), 1, bh - 2);
+      for (let col = 0; col < cols; col++) {
+        const x = Math.round((col + .5) * cellW * rasterScale);
+        if (x < glyphPadX || x >= frameW - glyphPadX) continue;
+        const idx = row * cols + col;
+        rasterOffsets[idx] = (y * frameW + x) * 4;
+        const glowX = clamp(Math.floor(col * bw / cols), 1, bw - 2);
+        bloomOffsets[idx] = (glowY * bw + glowX) * 4;
+      }
     }
   }
 
@@ -772,6 +901,7 @@ export function createHomeHeart(canvas, userOptions = {}) {
     viewW = Math.max(200, width);
     viewH = Math.max(200, height);
     dpr = Math.min(window.devicePixelRatio || 1, 2);
+    rasterScale = Math.max(1.5, dpr);
 
     canvas.width = Math.floor(viewW * dpr);
     canvas.height = Math.floor(viewH * dpr);
@@ -797,15 +927,18 @@ export function createHomeHeart(canvas, userOptions = {}) {
     cellB = new Uint8Array(total);
     cellGlyph = new Uint8Array(total);
     cellAlpha = new Uint8Array(total);
+    cellGloss = new Float32Array(total);
+    shellProjection = null;
+    shellX = new Float32Array(cols);
+    shellZoom = new Float32Array(cols);
 
-    frameW = Math.ceil(cols * cellW * GLYPH_SCALE) + 2;
-    frameH = Math.ceil(rows * cellH * GLYPH_SCALE) + 2;
+    frameW = Math.ceil(cols * cellW * rasterScale) + 2;
+    frameH = Math.ceil(rows * cellH * rasterScale) + 2;
     frameCanvas.width = frameW;
     frameCanvas.height = frameH;
     frameImageData = frameCtx.createImageData(frameW, frameH);
-    frameData = frameImageData.data;
+    frameData = new Uint8Array(frameImageData.data.buffer);
     frameU32 = new Uint32Array(frameData.buffer);
-    frameU32.fill(BG_U32);
 
     const bw = Math.max(48, Math.floor(cols / 3));
     const bh = Math.max(48, Math.floor(rows / 3));
@@ -814,11 +947,21 @@ export function createHomeHeart(canvas, userOptions = {}) {
     brightImageData = brightCtx.createImageData(bw, bh);
     brightU32 = new Uint32Array(brightImageData.data.buffer);
 
+    const shellHalf = Math.ceil(1.28 * heartRadiusPx * dpr) / dpr;
+    const shellLeft = Math.max(0, Math.floor((centerX - shellHalf) * rasterScale));
+    const shellTop = Math.max(0, Math.floor((centerY - shellHalf) * rasterScale));
+    const shellRight = Math.min(frameW, Math.ceil((centerX + shellHalf) * rasterScale));
+    const shellBottom = Math.min(frameH, Math.ceil((centerY + shellHalf) * rasterScale));
+    shellBounds = [shellLeft, shellTop, shellRight - shellLeft, shellBottom - shellTop];
     buildGlyphAtlas();
+    buildRasterOffsets();
     buildGreetingGeometry();
     buildHeartField();
+    heartContour = locketContour(heartRadiusPx);
+    closedSilhouette = heartSilhouette(heartContour);
     buildParticles();
     buildPhrasesLayout();
+    buildPhraseMask();
     buildRainColumns();
   }
 
@@ -832,10 +975,10 @@ export function createHomeHeart(canvas, userOptions = {}) {
       const r2 = hash2D(sparkRng, i, 719);
       const r3 = hash2D(sparkRng, i, 823);
 
-      // Spawn along outer rim and upper crest of heart
-      const ang = (r1 - 0.5) * Math.PI * 1.9;
-      const hx = Math.sin(ang) * lerp(0.86, 1.12, r2);
-      const hz = Math.cos(ang) * lerp(0.68, 1.05, r3) + 0.14;
+      // Spawn along outer and lower contour of heart; above center spreads gently across flanks
+      const ang = (r1 - 0.5) * Math.PI * 1.98;
+      const hx = Math.sin(ang) * lerp(0.84, 1.14, r2);
+      const hz = Math.cos(ang) * lerp(0.58, 1.02, r3) + 0.04;
       sparkActive[i] = 1;
       sparkX[i] = centerX + hx * heartRadiusPx;
       sparkY[i] = centerY - (hz - 0.08) * heartRadiusPx;
@@ -872,50 +1015,173 @@ export function createHomeHeart(canvas, userOptions = {}) {
     }
   }
 
-  function renderFrame(dt) {
+  function shadeWaveSurface(aura, { fade = 1, blockShade = 0, phraseShade = 0, pose } = {}) {
+    if (pose && shellProjection !== pose) {
+      for (let col = 0; col < cols; col++) {
+        const x = (col + .5) * cellW - centerX;
+        const point = pose.project(x < 0 ? -1 : 1, x, 0);
+        shellX[col] = point.x / heartRadiusPx;
+        shellZoom[col] = point.zoom;
+      }
+      shellProjection = pose;
+    }
+
+    const radialTime = elapsedTime * 2.8;
+    const cycle = (elapsedTime * 1.20) % 1;
+    const lub = (cycle - .14) / .065, dub = (cycle - .31) / .085;
+    const beat = Math.exp(-lub * lub) + .65 * Math.exp(-dub * dub);
+    const beatAmount = pose ? .42 : 1;
+    const cosT = pose ? pose.cosine : 1;
+    const sinT = pose ? pose.sine : 0;
+    const tiltShade = pose ? .87 + .13 * Math.abs(cosT) : 1;
+    const { specRose } = config.colors;
+    const blushPeak = [255, 228, 230]; // #ffe4e6
+
+    for (let i = 0; i < heartCellsList.length; i++) {
+      const idx = heartCellsList[i];
+      const x = coordHx[idx], y = coordHz[idx] - .08, depth = edgeDist[idx];
+      const distance = distC[idx];
+      const crest = .5 + .5 * Math.sin(distance * 7.8 - radialTime);
+      const radial = crest * crest * crest;
+
+      const nx0 = normX[idx], ny0 = normY[idx], nz0 = normZ[idx];
+      const side = x < 0 ? -1 : 1;
+      const nx = pose ? nx0 * cosT + side * nz0 * sinT : nx0;
+      const ny = ny0;
+      const nz = pose ? -side * nx0 * sinT + nz0 * cosT : nz0;
+
+      const blockCradle = blockShade * vignetteMask[idx];
+      const phraseCradle = phraseShade * phraseMask[idx];
+      const cradle = Math.max(blockCradle, phraseCradle);
+
+      let gaussian = 0;
+      let ptrPhase = 0;
+      if (aura.influence > 0) {
+        const col = pose ? idx % cols : 0;
+        const dx = aura.x - (pose ? shellX[col] : x);
+        const dy = aura.y - (pose ? y * shellZoom[col] : y);
+        gaussian = Math.exp(-(dx * dx + dy * dy) / AURA_FALLOFF);
+        ptrPhase = gaussian * aura.influence * 1.15;
+      }
+
+      const waveRaw =
+        Math.sin(nx * 3.4 + elapsedTime * 1.45 + ptrPhase) *
+        Math.cos(ny * 3.1 - elapsedTime * 1.15 - ptrPhase * 0.6) +
+        0.5 * Math.sin((nx + ny) * 4.2 - elapsedTime * 1.9 + ptrPhase * 0.45);
+      const shimmer = clamp(0.5 + waveRaw * 0.34, 0, 1);
+
+      let baseLobe = lobeLighting[idx];
+      if (pose) {
+        const keyR = Math.max(0, nx * KEY_X + ny * KEY_Y + nz * KEY_Z);
+        const bounceR = Math.max(0, nx * .45 + ny * .42 + nz * .48) * .36;
+        const wrapR = Math.max(0, 0.30 + 0.55 * (nx * KEY_X + ny * KEY_Y + Math.abs(nz) * KEY_Z));
+        const rimR = smoothstep(0, .52, depth);
+        const rotLight = (.62 * keyR + .44 * bounceR + .32 * wrapR) * (.42 + .58 * rimR);
+        baseLobe = lerp(baseLobe, rotLight, 0.58);
+      }
+
+      const crown = smoothstep(.08, .77, y);
+      const cushion = smoothstep(0, .52, depth);
+      const wave = .10 * radial + .27 * shimmer * (.56 + .44 * crown) + .04 * crown * cushion;
+      const pulse = beat * beatAmount * (.10 + .08 * (1 - distance));
+      const light = baseLobe * 0.72 * tiltShade + wave + pulse;
+      const tone = (smoothstep(.04, 1.08, light) * 255 | 0) * 3;
+
+      let gain = 0;
+      let tierBoost = 0;
+      if (gaussian > 0.002) {
+        const modulation = .45 + .55 * (.70 * shimmer + .30 * radial);
+        gain = MAX_AURA_GAIN * gaussian * aura.influence * modulation * (1 - .68 * cradle);
+        tierBoost = gaussian * aura.influence * 1.85 * (1 - .75 * cradle);
+      }
+      // Amplifies +45% toward soft rose-pink -> blush-ivory inside feathered Gaussian envelope
+      const exposure = Math.min(1 - .82 * blockCradle, 1 - .70 * phraseCradle) * Math.max(.52, fade);
+      cellR[idx] = liftRose(waveRamp[tone], specRose[0], blushPeak[0], shimmer, gain) * exposure;
+      cellG[idx] = liftRose(waveRamp[tone + 1], specRose[1], blushPeak[1], shimmer, gain) * exposure;
+      cellB[idx] = liftRose(waveRamp[tone + 2], specRose[2], blushPeak[2], shimmer, gain) * exposure;
+
+      const density = (light + heartDither[idx]) * 8.4 + tierBoost - blockCradle * 3.1 - phraseCradle * 1.4;
+      cellGlyph[idx] = DENSITY_RAMP[clamp(density | 0, 0, 9)];
+      // A faint upper-lobe glow precedes the solid heart on the original reveal schedule.
+      const prelude = .32 * (1 - fade) * crown * cushion * (.42 + .58 * radial) * (.56 + .44 * shimmer);
+      cellAlpha[idx] = 255 * (fade + prelude) * smoothstep(.02, .24, depth + .12);
+      cellGloss[idx] = (.16 * radial + .24 * shimmer + .14 * gaussian * aura.influence) * (1 - cradle) * fade;
+    }
+  }
+
+  function rasterizeAscii(shellOnly = false) {
+    frameU32.fill(0);
+    brightU32.fill(0);
+    const brightData = brightImageData.data;
+    const count = shellOnly ? heartCellsList.length : cellAlpha.length;
+    for (let i = 0; i < count; i++) {
+      const idx = shellOnly ? heartCellsList[i] : i;
+      const alpha = cellAlpha[idx];
+      const offset = rasterOffsets[idx];
+      if (alpha < 12 || offset < 0) continue;
+
+      const r = GAMMA_LUT[cellR[idx]];
+      const g = GAMMA_LUT[cellG[idx]];
+      const b = GAMMA_LUT[cellB[idx]];
+      const glyph = cellGlyph[idx];
+      const pixels = glyphOffsets[glyph];
+      const coverage = glyphAlphas[glyph];
+      const opacity = alpha / 255;
+      for (let k = 0; k < pixels.length; k++) {
+        const a = (coverage[k] * opacity) | 0;
+        if (a < 6) continue;
+        const pixel = offset + pixels[k];
+        // Most pixels belong to one glyph. Compose overlaps in straight alpha.
+        const rear = frameData[pixel + 3] * (1 - a / 255);
+        const combined = a + rear;
+        if (rear > 0) {
+          frameData[pixel] = (r * a + frameData[pixel] * rear) / combined;
+          frameData[pixel + 1] = (g * a + frameData[pixel + 1] * rear) / combined;
+          frameData[pixel + 2] = (b * a + frameData[pixel + 2] * rear) / combined;
+        } else {
+          frameData[pixel] = r;
+          frameData[pixel + 1] = g;
+          frameData[pixel + 2] = b;
+        }
+        frameData[pixel + 3] = Math.round(combined);
+      }
+
+      const lum = ((r * 77 + g * 150 + b * 29) >> 8) / 255;
+      const gloss = cellGloss[idx];
+      if ((lum > .38 || gloss > .20) && alpha > 90) {
+        const pixel = bloomOffsets[idx];
+        const gain = clamp(((lum - .30) * 1.05 + gloss * .43) * opacity, 0, 1);
+        brightData[pixel] = Math.max(brightData[pixel], (r * gain) | 0);
+        brightData[pixel + 1] = Math.max(brightData[pixel + 1], (g * gain) | 0);
+        brightData[pixel + 2] = Math.max(brightData[pixel + 2], (b * gain) | 0);
+        brightData[pixel + 3] = Math.max(brightData[pixel + 3], (165 * gain) | 0);
+      }
+    }
+    if (shellOnly) frameCtx.putImageData(frameImageData, 0, 0, ...shellBounds);
+    else frameCtx.putImageData(frameImageData, 0, 0);
+    brightCtx.putImageData(brightImageData, 0, 0);
+  }
+
+  function drawAscii(target, x, y) {
+    const width = frameW / rasterScale, height = frameH / rasterScale;
+    target.globalCompositeOperation = "source-over";
+    target.globalAlpha = 1;
+    target.imageSmoothingEnabled = true;
+    target.drawImage(frameCanvas, x, y, width, height);
+    target.globalCompositeOperation = "screen";
+    target.globalAlpha = .44;
+    target.drawImage(brightCanvas, x, y, width, height);
+  }
+
+  function renderFrame(aura) {
     if (!frameImageData || !brightImageData || cols === 0 || rows === 0) return;
 
     const T = config.timings;
-    const total = cols * rows;
     cellAlpha.fill(0);
+    cellGloss.fill(0);
 
-    // Smooth interactive parallax & ripple progression
-    const pSmooth = 1 - Math.exp(-6.5 * dt);
-    ptr.smoothX += ((ptr.active ? ptr.normX : 0) - ptr.smoothX) * pSmooth;
-    ptr.smoothY += ((ptr.active ? ptr.normY : 0) - ptr.smoothY) * pSmooth;
-    if (ptr.rippleAge < 2.0) ptr.rippleAge += dt;
-
-    // 1. Background faint vertical rose-burgundy ASCII code rain
-    const { rainDeep, rainBright } = config.colors;
-    for (let rc = 0; rc < rainCols.length; rc++) {
-      const colSpec = rainCols[rc];
-      const c = colSpec.col;
-      if (c >= cols) continue;
-      const head = (colSpec.offset + elapsed * colSpec.speed) % (rows + colSpec.len * 1.4);
-      for (let k = 0; k < colSpec.len; k++) {
-        const r = Math.floor(head - k);
-        if (r < 0 || r >= rows) continue;
-        const idx = r * cols + c;
-        const fade = Math.pow(1 - k / colSpec.len, 1.35);
-        const lum = k === 0 ? 1.0 : fade * (0.45 + 0.55 * colSpec.bright);
-        cellR[idx] = lerp(rainDeep[0], rainBright[0], lum) | 0;
-        cellG[idx] = lerp(rainDeep[1], rainBright[1], lum) | 0;
-        cellB[idx] = lerp(rainDeep[2], rainBright[2], lum) | 0;
-        cellGlyph[idx] = ((r * 3 + c * 7 + ((elapsed * 4) | 0)) % 9);
-        cellAlpha[idx] = Math.max(40, (lum * 165) | 0);
-      }
-    }
-
-    // Double lub-dub organic heartbeat wave (~72 bpm = 0.833s period) + radial expanding pulse ring
-    const beatCycle = ((elapsed * 1.20) % 1 + 1) % 1;
-    const lub = Math.exp(-Math.pow((beatCycle - 0.14) / 0.065, 2));
-    const dub = Math.exp(-Math.pow((beatCycle - 0.31) / 0.085, 2)) * 0.65;
-    const beatEnv = clamp(lub + dub, 0, 1.15);
-
-    // 2. Heart field visibility & 3D volumetric ASCII surface rendering (Phase 2 -> infinity)
     const heartFade = smoothstep(T.phase1End + 0.55, T.phase2End - 0.25, elapsed);
-    const pulseActive = smoothstep(T.phase2End - 0.5, T.phase2End + 0.5, elapsed);
-    const { specIvory, specBlush, specRose, midBright, midCore, midDeep, rimDark, rimDeep } = config.colors;
+    const { specIvory } = config.colors;
 
     // Text readability hold window (Phase 3 -> Phase 4 -> Phase 5)
     let blockAlpha = 0;
@@ -930,125 +1196,20 @@ export function createHomeHeart(canvas, userOptions = {}) {
       // Phase 3 re-reveal (t=4.8 -> 6.4) and 10-second hold (8.0 -> 18.0)
       blockAlpha = smoothstep(T.phase2End + 0.1, T.phase2End + 1.5, elapsed);
       phraseGlobalFade = 1.0;
-      vignetteFactor = blockAlpha * 0.52;
+      vignetteFactor = blockAlpha * 0.88;
     } else if (elapsed < T.fadeEnd) {
       // Phase 5 smooth shimmer fade-out of all text over 2.5s (18.0 -> 20.5)
       const fadeOutT = smoothstep(T.holdEnd, T.fadeEnd, elapsed);
       blockAlpha = 1.0 - fadeOutT;
       phraseGlobalFade = 1.0 - fadeOutT;
-      vignetteFactor = blockAlpha * 0.52;
-    } else {
-      blockAlpha = 0.0;
-      phraseGlobalFade = 0.0;
-      vignetteFactor = 0.0;
-      if (!fadeCallbackFired) {
-        fadeCallbackFired = true;
-        if (typeof config.onTextFadeComplete === "function") {
-          config.onTextFadeComplete();
-        }
-      }
+      vignetteFactor = blockAlpha * 0.88;
     }
 
-    // Dynamic 3D specular light directions responding subtly to cursor parallax
-    const lx1 = -0.52 + ptr.smoothX * 0.30;
-    const ly1 = 0.64 - ptr.smoothY * 0.24;
-    const lz1 = 0.56;
-    const lLen = Math.hypot(lx1, ly1, lz1) || 1;
-    const kx = lx1 / lLen, ky = ly1 / lLen, kz = lz1 / lLen;
-    // Halfway vector for specular cushion gleam
-    const hx = kx, hy = ky, hz = kz + 1.0;
-    const hLen = Math.hypot(hx, hy, hz) || 1;
-    const hvx = hx / hLen, hvy = hy / hLen, hvz = hz / hLen;
-
-    if (heartFade > 0.01) {
-      const rippleR = ptr.rippleAge * heartRadiusPx * 1.45;
-      const hasRipple = ptr.rippleAge < 1.35;
-
-      for (let hi = 0; hi < heartCellsList.length; hi++) {
-        const idx = heartCellsList[hi];
-        const row = (idx / cols) | 0;
-        const col = idx - row * cols;
-
-        const nx = normX[idx];
-        const ny = normY[idx];
-        const nz = normZ[idx];
-        const dC = distC[idx];
-        const rimT = edgeDist[idx];
-
-        // Diffuse + soft secondary lobe + silky pillow specular gleam
-        const keyDot = Math.max(0, nx * kx + ny * ky + nz * kz);
-        const rimBounce = Math.max(0, nx * 0.45 + ny * 0.42 + nz * 0.48) * 0.36;
-        const hDot = Math.max(0, nx * hvx + ny * hvy + nz * hvz);
-        const spec = Math.pow(hDot, 11) * (0.36 + 0.64 * rimT);
-
-        // Gentle expanding concentric pulse wave radiating outward from heart core
-        const waveArg = dC * 7.8 - elapsed * 2.8;
-        const waveBand = Math.pow(0.5 + 0.5 * Math.sin(waveArg), 3.0) * 0.14 * pulseActive;
-        const beatGlow = beatEnv * (0.12 + 0.09 * (1 - dC)) * pulseActive;
-
-        // Interactive cursor proximity ripple highlight
-        let ptrRipple = 0;
-        if (hasRipple) {
-          const sx = (col + 0.5) * cellW;
-          const sy = (row + 0.5) * cellH;
-          const dR = Math.abs(Math.hypot(sx - ptr.rippleX, sy - ptr.rippleY) - rippleR);
-          if (dR < 42) {
-            ptrRipple = (1 - dR / 42) * (1 - ptr.rippleAge / 1.35) * 0.35;
-          }
-        }
-
-        const rimShade = smoothstep(0.0, 0.52, rimT);
-        const light = clamp(
-          (keyDot * 0.62 + rimBounce * 0.44 + spec * 0.46) * (0.40 + 0.60 * rimShade) +
-            waveBand +
-            beatGlow +
-            ptrRipple,
-          0.06,
-          1.18
-        );
-
-        // Continuous smooth gradient across deep velvet -> rose-crimson -> blush specular crest
-        const lt = smoothstep(0.05, 1.12, light);
-        let r, g, b;
-        if (lt > 0.78) {
-          const t = (lt - 0.78) / 0.22;
-          r = lerp(specRose[0], specIvory[0], t);
-          g = lerp(specRose[1], specIvory[1], t);
-          b = lerp(specRose[2], specIvory[2], t);
-        } else if (lt > 0.54) {
-          const t = (lt - 0.54) / 0.24;
-          r = lerp(midBright[0], specRose[0], t);
-          g = lerp(midBright[1], specRose[1], t);
-          b = lerp(midBright[2], specRose[2], t);
-        } else if (lt > 0.30) {
-          const t = (lt - 0.30) / 0.24;
-          r = lerp(midDeep[0], midCore[0], t);
-          g = lerp(midDeep[1], midCore[1], t);
-          b = lerp(midDeep[2], midCore[2], t);
-        } else {
-          const t = lt / 0.30;
-          r = lerp(rimDeep[0], rimDark[0], t * 0.7) * 0.4 + lerp(rimDark[0], midDeep[0], t) * 0.6;
-          g = lerp(rimDeep[1], rimDark[1], t * 0.7) * 0.4 + lerp(rimDark[1], midDeep[1], t) * 0.6;
-          b = lerp(rimDeep[2], rimDark[2], t * 0.7) * 0.4 + lerp(rimDark[2], midDeep[2], t) * 0.6;
-        }
-
-        // Subtle dark contrast cradle directly behind central "I love you" block text while visible
-        const vig = vignetteFactor * vignetteMask[idx];
-        const shadeMul = (1 - vig * 0.58) * heartFade;
-        r *= shadeMul;
-        g *= shadeMul;
-        b *= shadeMul;
-
-        // Soft ordered halftone dither breaks contour plateaus into silky ASCII shading
-        const dither = (hash2D(col, row, 991) - 0.5) * 0.13;
-        const dIdx = clamp(Math.floor((light + dither) * 8.4), 0, DENSITY_RAMP.length - 1);
-        cellR[idx] = clamp(r, 0, 255) | 0;
-        cellG[idx] = clamp(g, 0, 255) | 0;
-        cellB[idx] = clamp(b, 0, 255) | 0;
-        cellGlyph[idx] = DENSITY_RAMP[dIdx];
-        cellAlpha[idx] = Math.round(clamp(255 * heartFade * smoothstep(0.02, 0.24, rimT + 0.12), 0, 255));
-      }
-    }
+    shadeWaveSurface(aura, {
+      fade: heartFade,
+      blockShade: vignetteFactor,
+      phraseShade: .85 * phraseGlobalFade * smoothstep(T.phase2End, T.phase2End + 1.2, elapsed),
+    });
 
     // 3. Phase 2: Swirling ASCII Particles with curved comet tails (2.2s -> 4.8s)
     if (elapsed >= T.phase1End - 0.1 && elapsed <= T.phase2End + 0.15) {
@@ -1105,6 +1266,7 @@ export function createHomeHeart(canvas, userOptions = {}) {
     if (blockAlpha > 0.01) {
       const isPhase1 = elapsed < T.phase1End + 0.1;
       const isPhase5 = elapsed >= T.holdEnd;
+      const isOnHeart = elapsed >= T.phase2End;
       const scrambleTick = Math.floor(elapsed * 24);
       const decodeDur = Math.max(0.8, T.phase1End - 0.55);
       const fadeProgress = isPhase5 ? clamp((elapsed - T.holdEnd) / Math.max(0.5, T.fadeEnd - T.holdEnd), 0, 1) : 0;
@@ -1131,7 +1293,11 @@ export function createHomeHeart(canvas, userOptions = {}) {
         const idx = bc.row * cols + bc.col;
         const t = bc.vFrac;
         let r, g, b;
-        if (t < 0.48) {
+        if (isOnHeart) {
+          r = lerp(255, 251, t * 0.72);
+          g = lerp(246, 214, t * 0.72);
+          b = lerp(249, 234, t * 0.72);
+        } else if (t < 0.48) {
           const f = t / 0.48;
           r = lerp(255, 249, f);
           g = lerp(245, 168, f);
@@ -1151,91 +1317,32 @@ export function createHomeHeart(canvas, userOptions = {}) {
           b = lerp(b, 250, flash * 0.55);
           cellGlyph[idx] = Math.floor(hash2D(bc.col, bc.row + scrambleTick, 337) * ASCII_CHARS.length) % ASCII_CHARS.length;
         } else {
-          cellGlyph[idx] = BLOCK_GLYPH_CHARS[(bc.col + bc.row) % BLOCK_GLYPH_CHARS.length];
+          // Uniform dense solid characters (# on tight 1-cell mobile grid, #/@ on desktop)
+          const singleStroke = blockBounds.maxCol - blockBounds.minCol < 48;
+          cellGlyph[idx] = isOnHeart
+            ? (singleStroke ? 7 : ((bc.col + bc.row) & 1 ? 7 : 9))
+            : BLOCK_GLYPH_CHARS[(bc.col + bc.row) % BLOCK_GLYPH_CHARS.length];
         }
 
-        cellR[idx] = clamp(lerp(cellR[idx], r, localVis), 0, 255) | 0;
-        cellG[idx] = clamp(lerp(cellG[idx], g, localVis), 0, 255) | 0;
-        cellB[idx] = clamp(lerp(cellB[idx], b, localVis), 0, 255) | 0;
+        cellR[idx] = clamp(isOnHeart && localVis > 0.96 ? r : lerp(cellR[idx], r, localVis), 0, 255) | 0;
+        cellG[idx] = clamp(isOnHeart && localVis > 0.96 ? g : lerp(cellG[idx], g, localVis), 0, 255) | 0;
+        cellB[idx] = clamp(isOnHeart && localVis > 0.96 ? b : lerp(cellB[idx], b, localVis), 0, 255) | 0;
         cellAlpha[idx] = Math.max(cellAlpha[idx], Math.min(255, (localVis * 255) | 0));
+        cellGloss[idx] *= 1 - localVis;
       }
     }
 
-    // 5. Blit ASCII Frame Layer + Bright-Pass Screen Bloom onto Canvas
-    frameU32.fill(BG_U32);
-    const bw = brightCanvas.width;
-    const bh = brightCanvas.height;
-    brightU32.fill(0);
-    const brightData = brightImageData.data;
-
-    const minCX = glyphPadX;
-    const maxCX = frameW - 1 - glyphPadX;
-    const minCY = glyphPadY;
-    const maxCY = frameH - 1 - glyphPadY;
-    const stepX = cellW * GLYPH_SCALE;
-    const stepY = cellH * GLYPH_SCALE;
-
-    for (let row = 0; row < rows; row++) {
-      const cyRaw = ((row + 0.5) * stepY + 0.5) | 0;
-      if (cyRaw < minCY || cyRaw > maxCY) continue;
-      const rowOff = row * cols;
-
-      for (let col = 0; col < cols; col++) {
-        const idx = rowOff + col;
-        const aCell = cellAlpha[idx];
-        if (aCell < 24) continue;
-
-        const cxRaw = ((col + 0.5) * stepX + 0.5) | 0;
-        if (cxRaw < minCX || cxRaw > maxCX) continue;
-
-        const r = GAMMA_LUT[cellR[idx]];
-        const g = GAMMA_LUT[cellG[idx]];
-        const b = GAMMA_LUT[cellB[idx]];
-        const gi = cellGlyph[idx];
-
-        const gdx = glyphDX[gi];
-        const gdy = glyphDY[gi];
-        const gal = glyphAlphas[gi];
-        const aMul = aCell / 255;
-
-        for (let k = 0; k < gal.length; k++) {
-          const a = (gal[k] * aMul) | 0;
-          if (a < 6) continue;
-          const off = ((cyRaw + gdy[k]) * frameW + (cxRaw + gdx[k])) << 2;
-          const inv = 255 - a;
-          frameData[off] = (r * a + frameData[off] * inv + 128) >> 8;
-          frameData[off + 1] = (g * a + frameData[off + 1] * inv + 128) >> 8;
-          frameData[off + 2] = (b * a + frameData[off + 2] * inv + 128) >> 8;
-        }
-
-        // Accumulate bright regions accurately onto aligned 0.33x bloom layer
-        const lum = ((r * 77 + g * 150 + b * 29) >> 8) / 255;
-        if (lum > 0.38 && aCell > 90) {
-          const gx = clamp(((col * bw) / cols) | 0, 1, bw - 2);
-          const gy = clamp(((row * bh) / rows) | 0, 1, bh - 2);
-          const bp = (gy * bw + gx) << 2;
-          const w = clamp((lum - 0.30) * 1.05 * aMul, 0, 1);
-          brightData[bp] = Math.max(brightData[bp], (r * w) | 0);
-          brightData[bp + 1] = Math.max(brightData[bp + 1], (g * w) | 0);
-          brightData[bp + 2] = Math.max(brightData[bp + 2], (b * w) | 0);
-          brightData[bp + 3] = Math.max(brightData[bp + 3], (165 * w) | 0);
-        }
-      }
+    // 5. Blit the glyphs and the low-resolution screen bloom before adding text.
+    rasterizeAscii();
+    if (heartFade > 0) {
+      ctx.save();
+      ctx.translate(centerX, centerY);
+      ctx.fillStyle = config.colors.bg;
+      ctx.globalAlpha = .98 * heartFade;
+      ctx.fill(closedSilhouette);
+      ctx.restore();
     }
-
-    ctx.fillStyle = config.colors.bg;
-    ctx.fillRect(0, 0, viewW, viewH);
-
-    frameCtx.putImageData(frameImageData, 0, 0);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = 1;
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(frameCanvas, 0, 0, frameW, frameH, 0, 0, frameW / GLYPH_SCALE, frameH / GLYPH_SCALE);
-
-    brightCtx.putImageData(brightImageData, 0, 0);
-    ctx.globalCompositeOperation = "screen";
-    ctx.globalAlpha = 0.44;
-    ctx.drawImage(brightCanvas, 0, 0, bw, bh, 0, 0, frameW / GLYPH_SCALE, frameH / GLYPH_SCALE);
+    drawAscii(ctx, 0, 0);
 
     // 6. Phase 3 -> 5: Crisp Decoded Multilingual Love Phrases Inside Heart Silhouette
     if (phraseGlobalFade > 0.01 && elapsed >= T.phase2End) {
@@ -1292,20 +1399,30 @@ export function createHomeHeart(canvas, userOptions = {}) {
           displayStr = rawStr.slice(0, -1) + SCRAMBLE_POOL[scIdx];
         }
 
-        // Dark translucent backdrop & crisp glow halo behind each phrase for effortless readability over highlights
-        ctx.globalAlpha = alpha * 0.46;
-        ctx.fillStyle = "#16030a";
-        const padW = displayStr.length * ph.fontPx * 0.32 + 6;
-        const padH = ph.fontPx * 0.62;
-        ctx.fillRect(ph.x - padW, ph.y - padH * 0.85, padW * 2, padH * 1.7);
+        // Soft radial dark backdrop halo behind each phrase + crisp white/blush text
+        const haloRx = Math.max(18, displayStr.length * ph.fontPx * 0.36 + 10);
+        const haloRy = ph.fontPx * 0.92;
+        ctx.save();
+        ctx.translate(ph.x, ph.y);
+        ctx.scale(1, haloRy / haloRx);
+        const haloGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, haloRx);
+        haloGrad.addColorStop(0, "rgba(5, 5, 7, 0.78)");
+        haloGrad.addColorStop(0.55, "rgba(5, 5, 7, 0.42)");
+        haloGrad.addColorStop(1, "rgba(5, 5, 7, 0)");
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.fillStyle = haloGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, haloRx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
 
-        ctx.globalAlpha = alpha * 0.96;
-        ctx.shadowColor = "rgba(5, 5, 7, 0.95)";
-        ctx.shadowBlur = 8;
-        ctx.fillStyle = i % 2 === 0 ? config.colors.wordText : config.colors.wordTint;
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = "rgba(5, 5, 7, 0.98)";
+        ctx.shadowBlur = 7;
+        ctx.fillStyle = i % 2 === 0 ? "#ffffff" : "#fff5f8";
         ctx.fillText(displayStr, ph.x, ph.y);
         ctx.shadowBlur = 0;
-        ctx.globalAlpha = alpha * 0.65;
+        ctx.globalAlpha = alpha * 0.85;
         ctx.fillText(displayStr, ph.x, ph.y);
       }
       ctx.restore();
@@ -1318,50 +1435,79 @@ export function createHomeHeart(canvas, userOptions = {}) {
       ctx.font = `600 11px ${FONT_FAMILY}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const sparkGlyphs = ["*", "·", "+", "."];
-      const sparkColors = ["#fff0f5", "#fda4af", "#f43f5e"];
+      const sparkGlyphs = elapsed >= T.fadeEnd ? ["*", "·", "+"] : ["*", "·", "+", "."];
+      const sparkColors = elapsed >= T.fadeEnd ? ["#fda4af", "#fecdd3", "#fff5f8"] : ["#fff0f5", "#fda4af", "#f43f5e"];
 
       for (let i = 0; i < MAX_SPARKS; i++) {
         if (!sparkActive[i]) continue;
         const ageNorm = sparkAge[i] / sparkLife[i];
         const fade = smoothstep(0.0, 0.18, ageNorm) * (1 - smoothstep(0.55, 1.0, ageNorm));
         if (fade <= 0.02) continue;
-        const twinkle = 0.65 + 0.35 * Math.sin(elapsed * 5.0 + sparkPhase[i]);
+        const twinkle = 0.65 + 0.35 * Math.sin(elapsedTime * 5.0 + sparkPhase[i]);
         ctx.globalAlpha = fade * twinkle * 0.9;
         ctx.fillStyle = sparkColors[sparkKind[i] % sparkColors.length];
-        ctx.fillText(sparkGlyphs[(i + ((elapsed * 2) | 0)) % sparkGlyphs.length], sparkX[i], sparkY[i]);
+        ctx.fillText(sparkGlyphs[(i + ((elapsedTime * 2) | 0)) % sparkGlyphs.length], sparkX[i], sparkY[i]);
       }
       ctx.restore();
     }
   }
 
-  // The original five-phase renderer also supplies the actual shaded shell at the handoff.
-  function renderScene(dt) {
+  function paintWaveShell(art, pose, dt) {
+    const aura = trackPointerAura(dt, pose);
+    shadeWaveSurface(aura, { pose });
+    rasterizeAscii(true);
+    const { ctx: shell } = art.shell;
+    const { half } = art;
+    shell.clearRect(-half, -half, 2 * half, 2 * half);
+    shell.globalCompositeOperation = "source-over";
+    shell.globalAlpha = 1;
+    shell.fillStyle = config.colors.bg;
+    shell.fillRect(-half, -half, 2 * half, 2 * half);
+    drawAscii(shell, -art.cx, -art.cy);
+    shell.globalCompositeOperation = "source-over";
+    shell.globalAlpha = 1;
+    shell.drawImage(art.clasp, -half, -half, 2 * half, 2 * half);
+    return aura;
+  }
+
+  function renderScene(frameDelta) {
     const age = elapsed - config.timings.fadeEnd;
-    if (age < 0) return renderFrame(dt);
+    if (age >= 0 && !fadeCallbackFired) {
+      fadeCallbackFired = true;
+      if (typeof config.onTextFadeComplete === "function") config.onTextFadeComplete();
+      if (destroyed || elapsed < config.timings.fadeEnd) return;
+    }
+
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = config.colors.bg;
+    ctx.fillRect(0, 0, viewW, viewH);
+    drawRain(ctx, elapsedTime);
+
+    if (age < 0) return renderFrame(trackPointerAura(frameDelta));
     if (age < CLASP_SECONDS) {
-      renderFrame(dt);
+      renderFrame(trackPointerAura(frameDelta));
       drawLocketClasp(ctx, centerX, centerY, heartRadiusPx, age);
       return;
     }
-    if (!locket) locket = createLocket(canvas, config, locketNotes);
+    if (!locket) locket = createLocket(canvas, config, locketNotes, paintWaveShell);
     if (!locket.ready()) {
-      renderFrame(dt);
-      if (destroyed || !locket) return;
       locket.layout({
         w: viewW, h: viewH, cx: centerX, cy: centerY, r: heartRadiusPx, dpr,
-        cellW, cellH, rows, rainCols, frameCanvas, brightCanvas, frameScale: GLYPH_SCALE,
+        contour: heartContour, silhouette: closedSilhouette,
       });
     }
-    locket.draw(age, dt, paused);
+    locket.draw(age, frameDelta, elapsedTime);
   }
 
   function stepFrame(ts) {
     if (destroyed || !running) return;
 
     if (lastTs === 0) lastTs = ts;
-    const dt = clamp((ts - lastTs) / 1000, 0, 0.033);
+    const frameDelta = Math.max(0, (ts - lastTs) / 1000);
+    const dt = Math.min(frameDelta, 0.033);
     lastTs = ts;
+    if (!paused) elapsedTime += Math.min(frameDelta, 0.1);
 
     if (fixedTimeOpt !== null) {
       elapsed = fixedTimeOpt;
@@ -1371,43 +1517,19 @@ export function createHomeHeart(canvas, userOptions = {}) {
 
     const sparkActiveStrength = smoothstep(config.timings.phase2End - 0.4, config.timings.phase3End, elapsed);
     const emberBoost = elapsed >= config.timings.fadeEnd ? 1.07 : 1;
-    updateSparks(paused ? 0 : dt, elapsed, sparkActiveStrength * emberBoost);
-    renderScene(dt);
+    updateSparks(paused ? 0 : dt, elapsedTime, sparkActiveStrength * emberBoost);
+    renderScene(frameDelta);
 
     rafId = window.requestAnimationFrame(stepFrame);
   }
 
-  // Event listeners (cursor/touch ripple & parallax)
-  function onPointerMove(e) {
+  function trackPointer(e) {
+    const src = e.touches ? e.touches[0] || e.changedTouches?.[0] : e;
+    if (!src) return;
     const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    const prevX = ptr.x;
-    const prevY = ptr.y;
-    ptr.x = x;
-    ptr.y = y;
-    ptr.active = true;
-    ptr.normX = clamp(((x - centerX) / Math.max(viewW * 0.5, 1)), -1, 1);
-    ptr.normY = clamp(((y - centerY) / Math.max(viewH * 0.5, 1)), -1, 1);
-    if (Math.hypot(x - prevX, y - prevY) > 16 && ptr.rippleAge > 0.32) {
-      ptr.rippleX = x;
-      ptr.rippleY = y;
-      ptr.rippleAge = 0;
-    }
-  }
-
-  function onPointerDown(e) {
-    const rect = canvas.getBoundingClientRect();
-    ptr.x = e.clientX - rect.left;
-    ptr.y = e.clientY - rect.top;
-    ptr.active = true;
-    ptr.rippleX = ptr.x;
-    ptr.rippleY = ptr.y;
-    ptr.rippleAge = 0;
-  }
-
-  function onPointerLeave() {
-    ptr.active = false;
+    ptr.x = (src.clientX - rect.left) * viewW / Math.max(1, rect.width);
+    ptr.y = (src.clientY - rect.top) * viewH / Math.max(1, rect.height);
+    timeSinceLastPointer = 0;
   }
 
   function onResize() {
@@ -1418,9 +1540,10 @@ export function createHomeHeart(canvas, userOptions = {}) {
     }
   }
 
-  canvas.addEventListener("pointermove", onPointerMove);
-  canvas.addEventListener("pointerdown", onPointerDown);
-  canvas.addEventListener("pointerleave", onPointerLeave);
+  canvas.addEventListener("pointermove", trackPointer);
+  canvas.addEventListener("pointerdown", trackPointer);
+  canvas.addEventListener("touchstart", trackPointer, { passive: true });
+  canvas.addEventListener("touchmove", trackPointer, { passive: true });
   window.addEventListener("resize", onResize);
 
   // Initial setup + deterministic warm sparks if created with fixedTime
@@ -1474,18 +1597,24 @@ export function createHomeHeart(canvas, userOptions = {}) {
     locket?.destroy();
     locket = null;
     destroyed = true;
-    canvas.removeEventListener("pointermove", onPointerMove);
-    canvas.removeEventListener("pointerdown", onPointerDown);
-    canvas.removeEventListener("pointerleave", onPointerLeave);
+    canvas.removeEventListener("pointermove", trackPointer);
+    canvas.removeEventListener("pointerdown", trackPointer);
+    canvas.removeEventListener("touchstart", trackPointer);
+    canvas.removeEventListener("touchmove", trackPointer);
     window.removeEventListener("resize", onResize);
   }
 
   function getState() {
     return {
       elapsed,
+      elapsedTime,
       paused,
       running,
       fadeCallbackFired,
+      lightX: anchorX,
+      lightY: anchorY,
+      pointerInfluence,
+      timeSinceLastPointerMove: timeSinceLastPointer,
       hingeProgress: locket?.progress() ?? 0,
       openCompartment: locket?.openId() ?? null,
       viewW,
@@ -1569,6 +1698,11 @@ function polygon(points) {
   for (let i = 1; i < points.length; i++) path.lineTo(points[i].x, points[i].y);
   path.closePath();
   return path;
+}
+
+function heartSilhouette(contour) {
+  const mirror = contour.slice(1, -1).reverse().map(p => ({ x: -p.x, y: p.y }));
+  return polygon(contour.concat(mirror));
 }
 
 function scalePath(path, x, y = x) {
@@ -1711,59 +1845,90 @@ function engraveChambers(art, config) {
   return { base: base.canvas, detail: detail.canvas };
 }
 
-function locketRain(scene) {
-  const { rainCols, cellW, cellH, dpr } = scene;
-  const stripW = Math.ceil((cellW + 2) * dpr);
-  const stripH = Math.ceil((2 + Math.max(1, ...rainCols.map(c => c.len))) * cellH * dpr);
+function makeRainLayer(scene) {
+  const { rainCols, cellW, cellH, dpr, rows } = scene;
+  const LEVELS = 10;
+  const RAIN_GLYPHS = ["#", "*", "+", ":", "-", "=", ",", ".", "%"];
+  const sprW = Math.ceil((cellW + 2) * dpr);
+  const sprH = Math.ceil((cellH + 2) * dpr);
+  const sprCssW = sprW / dpr;
+  const sprCssH = sprH / dpr;
+  const ramp = colorRamp([
+    [0.0, [76, 5, 25]],    // #4c0519 deep crimson tail
+    [0.52, [159, 18, 57]], // #9f1239 rose-crimson body
+    [1.0, [225, 29, 72]],  // #e11d48 luminous ripple / stream head
+  ]);
   const atlas = document.createElement("canvas");
-  atlas.width = Math.max(1, rainCols.length) * stripW;
-  atlas.height = stripH;
-  const ctx = atlas.getContext("2d");
-  ctx.scale(dpr, dpr);
-  ctx.font = `600 ${cellH * 1.13}px ${FONT_FAMILY}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  rainCols.forEach((c, i) => {
-    const shade = ctx.createLinearGradient(0, 0, 0, c.len * cellH);
-    shade.addColorStop(0, "#2b0714");
-    shade.addColorStop(.57, "#461024");
-    shade.addColorStop(1, "#6b1432");
-    for (let k = 0; k < c.len; k++) {
-      const lum = (1 - k / c.len) ** 1.35;
-      ctx.fillStyle = k === 0 ? "#6b1432" : shade;
-      ctx.globalAlpha = (.72 + .28 * c.bright) * lerp(.58, 1, lum);
-      const glyph = k === 0 ? "#" : ASCII_CHARS[(k * 3 + c.col) % 9];
-      ctx.fillText(glyph, (i + .5) * stripW / dpr, (c.len - k - .5) * cellH);
+  atlas.width = RAIN_GLYPHS.length * sprW;
+  atlas.height = LEVELS * sprH;
+  const actx = atlas.getContext("2d");
+  actx.scale(dpr, dpr);
+  actx.font = `600 ${(cellH * 1.12).toFixed(2)}px ${FONT_FAMILY}`;
+  actx.textAlign = "center";
+  actx.textBaseline = "middle";
+  for (let lv = 0; lv < LEVELS; lv++) {
+    const ti = Math.round((lv / (LEVELS - 1)) * 255) * 3;
+    actx.fillStyle = `rgb(${GAMMA_LUT[ramp[ti]]},${GAMMA_LUT[ramp[ti + 1]]},${GAMMA_LUT[ramp[ti + 2]]})`;
+    for (let gi = 0; gi < RAIN_GLYPHS.length; gi++) {
+      actx.fillText(RAIN_GLYPHS[gi], (gi + 0.5) * sprCssW, (lv + 0.5) * sprCssH);
     }
-  });
-  return (g, t) => {
-    rainCols.forEach((c, i) => {
-      const head = (c.offset + t * c.speed) % (scene.rows + c.len * 1.4);
-      const y = (head - c.len + 1) * cellH;
-      g.drawImage(atlas, i * stripW, 0, stripW, stripH, c.col * cellW - 1, y, stripW / dpr, stripH / dpr);
-    });
+  }
+  const colsMeta = rainCols.map((c) => ({
+    ...c,
+    totalRows: rows + c.len + 2,
+    x: c.col * cellW + (cellW - sprCssW) * 0.5,
+  }));
+  return (g, elapsedTime) => {
+    const waveTime = elapsedTime * 3.6;
+    for (let s = 0; s < colsMeta.length; s++) {
+      const strip = colsMeta[s];
+      const headRow = (strip.startRow + elapsedTime * strip.speed) % strip.totalRows;
+      const colWave = strip.phase - waveTime;
+      for (let k = 0; k < strip.len; k++) {
+        const row = headRow - k;
+        if (row < -1 || row >= rows + 0.5) continue;
+        const streakPos = 1 - k / strip.len;
+        const ripple = 0.5 + 0.5 * Math.sin(row * 0.24 + colWave);
+        const lum = k === 0
+          ? 0.58 + 0.42 * ripple
+          : clamp(
+              lerp(0.12, 0.54, streakPos * streakPos) * (0.45 + 0.55 * strip.bright) +
+                ripple * ripple * (0.36 + 0.34 * streakPos),
+              0,
+              0.98
+            );
+        const lv = clamp((lum * (LEVELS - 0.01)) | 0, 0, LEVELS - 1);
+        const gi = k === 0 ? 0 : 1 + ((k * 3 + strip.col) % (RAIN_GLYPHS.length - 1));
+        g.globalAlpha = strip.edgeFade * lerp(0.50, 0.98, lum);
+        g.drawImage(
+          atlas,
+          gi * sprW,
+          lv * sprH,
+          sprW,
+          sprH,
+          strip.x,
+          (row + 0.5) * cellH - sprCssH * 0.5,
+          sprCssW,
+          sprCssH
+        );
+      }
+    }
+    g.globalAlpha = 1;
   };
 }
 
 function buildLocketArt(scene, config) {
-  const { r, dpr, cx, cy, frameCanvas, frameScale, brightCanvas } = scene;
+  const { r, dpr, contour, silhouette } = scene;
   const half = Math.ceil(1.28 * r * dpr) / dpr;
-  const contour = locketContour(r);
-  const mirror = contour.slice(1, -1).reverse().map(p => ({ x: -p.x, y: p.y }));
-  const silhouette = polygon(contour.concat(mirror));
   const shell = locketSurface(half, dpr);
-  const g = shell.ctx;
-  g.clip(silhouette);
-  const width = frameCanvas.width / frameScale, height = frameCanvas.height / frameScale;
-  g.drawImage(frameCanvas, -cx, -cy, width, height);
-  g.globalCompositeOperation = "screen";
-  g.globalAlpha = .44;
-  g.drawImage(brightCanvas, -cx, -cy, width, height);
-  drawLocketClasp(g, 0, 0, r, CLASP_SECONDS);
+  shell.ctx.clip(silhouette);
+  const clasp = locketSurface(half, dpr);
+  clasp.ctx.clip(silhouette);
+  drawLocketClasp(clasp.ctx, 0, 0, r, CLASP_SECONDS);
   const chambers = locketChambers(r, config.compartments);
   const art = {
-    ...scene, half, contour, silhouette, rim: scalePath(silhouette, .988), shell: shell.canvas, chambers,
-    hinge: Math.max(...contour.map(p => p.x)), rain: locketRain(scene),
+    ...scene, half, contour, silhouette, rim: scalePath(silhouette, .988), shell, clasp: clasp.canvas, chambers,
+    hinge: Math.max(...contour.map(p => p.x)),
     // This identity-transform context uses local CSS pixels for every hit test.
     hit: document.createElement("canvas").getContext("2d"),
   };
@@ -1788,9 +1953,12 @@ function poseLocket(art, progress) {
   const openWidth = hinge * (1 - Math.cos(clearanceAngle) / (1 - Math.sin(clearanceAngle) / 5.2));
   const fitOpen = Math.min(1, (Math.min(cx, w - cx) - 12) / (openWidth + 2));
   let scale = lerp(1, fitOpen, smoothstep(0, 1, progress));
+  let extentX = 0, extentY = 0;
   const wings = [-1, 1].map(side => {
     const outline = contour.map(p => project(side, side * p.x, p.y));
     for (const p of outline) {
+      extentX = Math.max(extentX, Math.abs(p.x));
+      extentY = Math.max(extentY, Math.abs(p.y));
       if (p.y < 0) scale = Math.min(scale, (cy - 12) / -p.y);
       if (p.y > 0) scale = Math.min(scale, (h - cy - 12) / p.y);
       scale = Math.min(scale, (Math.min(cx, w - cx) - 10) / (Math.abs(p.x) + 1));
@@ -1806,7 +1974,7 @@ function poseLocket(art, progress) {
     }
     return { side, path: polygon(outline), engraving: polygon(inset), strips };
   });
-  return { scale, wings };
+  return { scale, wings, cosine, sine, project, extentX, extentY };
 }
 
 function locketLight(ctx, x, y, radius, tint) {
@@ -1831,44 +1999,73 @@ function glowLocketEdge(ctx, path, color, r, strength) {
   ctx.restore();
 }
 
-function paintLocketEmbers(ctx, r, t) {
-  const baseCount = 22;
-  ctx.font = `700 ${clamp(r * .039, 7, 12)}px ${FONT_FAMILY}`;
-  for (let i = 0; i < baseCount + 2; i++) {
-    const cycle = hash2D(i, 1, 911) + t * (.11 + .016 * (i % 5));
-    // One steady extra ember and one every other cycle add 1.5 on average.
-    if (i === baseCount + 1 && Math.floor(cycle) % 2) continue;
+function paintLocketEmbers(ctx, r, t, progress = 1, poseScale = 1) {
+  if (progress <= 0.2) return;
+  const openVis = smoothstep(0.2, 0.42, progress);
+  const baseCount = 26;
+  const emberGlyphs = ["*", "+", "·"];
+  const emberColors = ["#fda4af", "#fecdd3", "#fff5f8"];
+  const invScale = 1 / Math.max(poseScale, 0.4);
+  ctx.save();
+  ctx.font = `700 ${clamp(r * 0.052, 10, 15)}px ${FONT_FAMILY}`;
+  ctx.shadowBlur = 5;
+  for (let i = 0; i < baseCount; i++) {
+    const u = hash2D(i, 3, 413);
+    const v = hash2D(i, 7, 413);
+    const w = hash2D(i, 11, 413);
+    const lifeSec = 3.2 + hash2D(i, 13, 911) * 1.8;
+    const cycle = hash2D(i, 1, 911) + t / lifeSec;
     const age = cycle % 1;
-    const x = (hash2D(i, 3, 413) - .5) * 2.48 + .05 * Math.sin(5 * age + i);
-    const y = -1.035 - .64 * age;
-    ctx.globalAlpha = .74 * Math.sin(Math.PI * age) ** 2;
-    ctx.fillStyle = i % 3 ? "#fda4af" : "#fff5f8";
-    ctx.fillText(i % 3 ? "·" : "+", x * r, y * r);
+    const vyLocal = lerp(18, 34, w) * invScale;
+    const swayAmp = lerp(6, 11, hash2D(i, 19, 413)) * invScale;
+    const side = i % 2 === 0 ? -1 : 1;
+    const band = i % 3;
+    let xStart, yStart;
+    if (band === 0) {
+      const tLower = lerp(0.14, 0.94, u);
+      xStart = side * tLower * 1.02 * r;
+      yStart = lerp(0.98, 0.24, tLower) * r;
+    } else if (band === 1) {
+      xStart = side * lerp(1.06, 1.62, v) * lerp(0.75, 1.0, progress) * r;
+      yStart = lerp(0.72, 0.04, u) * r;
+    } else {
+      xStart = side * lerp(1.20, 1.68, v) * lerp(0.75, 1.0, progress) * r;
+      yStart = lerp(0.04, -0.82, u) * r;
+    }
+    const x = xStart + Math.sin(t * 2.1 + age * 4.5 + i * 1.4) * swayAmp;
+    const y = yStart - vyLocal * lifeSec * age;
+    const fade = smoothstep(0.0, 0.16, age) * (1 - smoothstep(0.62, 1.0, age));
+    if (fade <= 0.02) continue;
+    const twinkle = 0.74 + 0.26 * Math.sin(t * 4.2 + i * 1.7);
+    const color = emberColors[i % emberColors.length];
+    ctx.globalAlpha = openVis * fade * twinkle * 0.95;
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.fillText(emberGlyphs[i % emberGlyphs.length], x, y);
   }
+  ctx.restore();
 }
 
-function paintLocket(art, pose, progress, hover, t, bg, g) {
-  const { w, h, cx, cy, r, dpr, half, hinge } = art;
+function paintLocket(art, pose, progress, hover, t, aura, g) {
+  const { cx, cy, r, dpr, half, hinge } = art;
   g.save();
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.globalCompositeOperation = "source-over";
   g.globalAlpha = 1;
-  g.fillStyle = bg;
-  g.fillRect(0, 0, w, h);
-  art.rain(g, t);
   g.translate(cx, cy);
   g.scale(pose.scale, pose.scale);
   g.textAlign = "center";
   g.textBaseline = "middle";
 
-  // The light moves in screen-facing space, independent of the hinge pose.
-  const phase = t * Math.PI / 6;
-  const sweepX = Math.sin(phase);
-  const sweepY = Math.sin(phase + .8);
-  const lightX = .90 * r * sweepX;
-  const lightY = r * (-.23 + .69 * sweepY);
-  if (progress > .12) {
-    const cavityAlpha = smoothstep(.12, .30, progress);
+  const waveX = r * .79 * Math.sin(t * .47);
+  const waveY = -r * (.58 + .15 * Math.sin(t * .86));
+  const rimLight = locketLight(g, waveX, waveY, 1.64 * r, "#fda4af");
+  const auraLight = aura.influence > 0
+    ? locketLight(g, aura.x * r, -aura.y * r, 1.48 * r, "#fecdd3")
+    : null;
+  // Always paint interior chambers before the outer doors, fading smoothly out below 0.42
+  if (progress > .16) {
+    const cavityAlpha = smoothstep(.16, .42, progress);
     g.save();
     g.clip(art.silhouette);
     g.globalAlpha = cavityAlpha;
@@ -1898,16 +2095,18 @@ function paintLocket(art, pose, progress, hover, t, bg, g) {
         g.fillText(ch.glyphs[j % ch.glyphs.length], x * r, y * r);
       }
       g.restore();
-      const sheen = locketLight(g, lightX, lightY, 1.65 * r, ch.glint);
+      const sheen = locketLight(g, waveX, waveY, 1.65 * r, ch.glint);
       glowLocketEdge(g, ch.path, sheen, r, .67 * cavityAlpha);
       if (selected) glowLocketEdge(g, ch.path, ch.item.accentColor, r, .86 * cavityAlpha);
     }
     g.restore();
-    const rimLight = locketLight(g, lightX, lightY, 1.65 * r, "#ffc3cc");
-    glowLocketEdge(g, art.rim, rimLight, r, .91 * cavityAlpha);
+    glowLocketEdge(g, art.rim, rimLight, r, .66 * cavityAlpha);
+    if (auraLight) glowLocketEdge(g, art.rim, auraLight, r, .20 * aura.influence * cavityAlpha);
   }
 
   const edge = smoothstep(.02, .60, progress);
+  g.globalCompositeOperation = "source-over";
+  g.globalAlpha = 1;
   for (const wing of pose.wings) {
     for (const s of wing.strips) {
       if (Math.abs(s.zoomX) < .001) continue;
@@ -1916,7 +2115,7 @@ function paintLocket(art, pose, progress, hover, t, bg, g) {
       g.scale(s.zoomX, s.zoomY);
       // A subpixel overlap prevents hairlines between perspective strips.
       const width = s.width + (progress > 0 ? .35 / dpr : 0);
-      g.drawImage(art.shell, (s.src + half) * dpr, 0, width * dpr, art.shell.height,
+      g.drawImage(art.shell.canvas, (s.src + half) * dpr, 0, width * dpr, art.shell.canvas.height,
         0, -half, width, 2 * half);
       g.restore();
     }
@@ -1932,15 +2131,9 @@ function paintLocket(art, pose, progress, hover, t, bg, g) {
       g.stroke(wing.engraving);
       g.restore();
 
-      const light = locketLight(g, wing.side * (hinge + .21 * r) + .22 * r * sweepX,
-        r * (-.29 + .71 * sweepY), .86 * r, "#ff9dbb");
-      g.save();
-      g.globalCompositeOperation = "screen";
-      g.globalAlpha = .20 * edge;
-      g.fillStyle = light;
-      g.fill(wing.path);
-      g.restore();
-      glowLocketEdge(g, wing.path, light, r, .76 * edge);
+      glowLocketEdge(g, wing.path, rimLight, r, .68 * edge);
+      glowLocketEdge(g, wing.engraving, rimLight, r, .49 * edge);
+      if (auraLight) glowLocketEdge(g, wing.path, auraLight, r, .20 * aura.influence * edge);
     }
   }
   // Three small knuckles keep the lateral hinges visible even when the leaves are edge-on.
@@ -1959,7 +2152,7 @@ function paintLocket(art, pose, progress, hover, t, bg, g) {
     g.globalAlpha = 1;
   }
 
-  paintLocketEmbers(g, r, t);
+  paintLocketEmbers(g, r, t, progress, pose.scale);
   g.restore();
 }
 
@@ -1973,15 +2166,17 @@ function makeLocketPortal(canvas, notes) {
         --accent: #fda4af;
         position: fixed; inset: 0; margin: auto; box-sizing: border-box;
         width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
-        padding: 0; border: 0; overflow: auto; background: #050507;
+        padding: 0; border: 0; overflow: auto;
+        background: #050507; background-color: #050507; isolation: isolate;
         color: #fff5f8; font: 14px/1.55 Consolas, Menlo, monospace;
-        text-align: center; box-shadow: 0 12px 60px #000a, 0 0 18px color-mix(in srgb, var(--accent) 15%, transparent);
+        text-align: center;
+        box-shadow: 0 0 0 2px #050507, 0 0 38px 14px rgba(5, 5, 7, 0.94), 0 18px 64px rgba(0, 0, 0, 0.96), 0 0 20px color-mix(in srgb, var(--accent) 18%, transparent);
       }
-      .heart-locket-portal[open] { animation: heart-portal-in 170ms ease-out both; }
-      .heart-locket-portal[open][data-closing] { animation: heart-portal-out 150ms ease-in both; }
-      .heart-locket-portal::backdrop { background: rgb(5 5 7 / 56%); animation: heart-backdrop-in 170ms ease-out; }
+      .heart-locket-portal[open] .locket-paper { animation: heart-portal-in 170ms ease-out both; }
+      .heart-locket-portal[open][data-closing] .locket-paper { animation: heart-portal-out 150ms ease-in both; }
+      .heart-locket-portal::backdrop { background: rgb(5 5 7 / 72%); animation: heart-backdrop-in 170ms ease-out; }
       .heart-locket-portal[data-closing]::backdrop { animation: heart-backdrop-in 150ms ease-in reverse both; }
-      .heart-locket-portal .locket-paper { position: relative; padding: 34px clamp(20px, 6vw, 42px) 26px; }
+      .heart-locket-portal .locket-paper { position: relative; background: #050507; padding: 34px clamp(20px, 6vw, 42px) 26px; }
       .heart-locket-portal .locket-frame {
         position: absolute; inset: 3px; display: grid; grid-template-columns: 1ch 1fr 1ch;
         grid-template-rows: 1em 1fr 1em; color: var(--accent); font: 16px/1 Consolas, Menlo, monospace;
@@ -2020,11 +2215,11 @@ function makeLocketPortal(canvas, notes) {
       .heart-locket-portal .locket-pages output { color: #e7cdda; font-size: 12px; font-variant-numeric: tabular-nums; }
       .heart-locket-portal [hidden] { display: none; }
       .heart-locket-portal :is(button, textarea):focus-visible { outline: 1px dashed var(--accent); outline-offset: 2px; }
-      @keyframes heart-portal-in { from { opacity: 0; transform: translateY(5px) scale(.985); } to { opacity: 1; transform: none; } }
-      @keyframes heart-portal-out { from { opacity: 1; } to { opacity: 0; transform: translateY(3px); } }
+      @keyframes heart-portal-in { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes heart-portal-out { from { opacity: 1; } to { opacity: 0; } }
       @keyframes heart-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
-        .heart-locket-portal[open], .heart-locket-portal[open]::backdrop { animation-duration: 1ms; }
+        .heart-locket-portal[open] .locket-paper, .heart-locket-portal[open]::backdrop { animation-duration: 1ms; }
       }
     </style>
     <div class="locket-paper">
@@ -2125,14 +2320,14 @@ function makeLocketPortal(canvas, notes) {
   };
 }
 
-function createLocket(canvas, config, notes) {
+function createLocket(canvas, config, notes, paintShell) {
   const ctx = canvas.getContext("2d");
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const cursor = canvas.style.cursor;
   let art = null, pose = null, portal = null, swing = null;
   let gardenFade = null;
-  let progress = 0, time = null, hover = null, focus = null, pointer = null;
+  let progress = 0, hover = null, focus = null, pointer = null;
   const buttonMap = new Map();
 
   // Native fallback descendants make the painted regions reachable by keyboard.
@@ -2160,7 +2355,7 @@ function createLocket(canvas, config, notes) {
     // The pin remains an easy touch target as the leaf passes through 90 degrees.
     if (Math.abs(Math.abs(localX) - art.hinge) < 12 / pose.scale &&
         Math.abs(localY + .44 * art.r) < Math.max(16 / pose.scale, .13 * art.r)) return "wing";
-    if (progress <= .12 || !art.hit.isPointInPath(art.silhouette, localX, localY)) return null;
+    if (progress <= .16 || !art.hit.isPointInPath(art.silhouette, localX, localY)) return null;
     return art.chambers.find(ch => art.hit.isPointInPath(ch.path, localX, localY))?.item.id ?? null;
   }
   function updateHover() {
@@ -2200,7 +2395,7 @@ function createLocket(canvas, config, notes) {
     gardenFade.onfinish = () => window.location.assign("garden.html");
   }
   function open(item) {
-    if (progress <= .12 || portal?.id() || gardenFade) return;
+    if (progress <= .16 || portal?.id() || gardenFade) return;
     if (typeof config.onOpenCompartment === "function") {
       config.onOpenCompartment(item);
       return;
@@ -2244,10 +2439,10 @@ function createLocket(canvas, config, notes) {
     openId: () => portal?.id() ?? null,
     invalidate() { art = pose = null; },
     layout(scene) { art = buildLocketArt(scene, config); },
-    draw(age, dt, paused) {
+    draw(age, frameDelta, elapsedTime) {
       const previous = progress;
       if (swing) {
-        swing.age = Math.min(swing.age + dt, swing.duration);
+        swing.age = Math.min(swing.age + Math.min(frameDelta, .033), swing.duration);
         progress = lerp(swing.from, swing.to, easeOutCubic(swing.age / swing.duration));
       } else {
         progress = easeOutCubic((age - CLASP_SECONDS) / SWING_SECONDS);
@@ -2261,9 +2456,8 @@ function createLocket(canvas, config, notes) {
         }
         buttonMap.get("wing").setAttribute("aria-expanded", String(progress > .12));
       }
-      if (time === null) time = config.timings.fadeEnd + age;
-      else if (!paused) time += dt;
-      paintLocket(art, pose, progress, hover || focus, time, config.colors.bg, ctx);
+      const aura = paintShell(art, pose, frameDelta);
+      paintLocket(art, pose, progress, hover || focus, elapsedTime, aura, ctx);
     },
     destroy() {
       cancelGardenFade();

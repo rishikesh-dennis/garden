@@ -60,7 +60,7 @@
         event.preventDefault();
         if (exitFade) return;
         exitFade = document.body.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: 240, easing: "ease-in-out", fill: "forwards",
+          duration: 250, easing: "ease-in-out", fill: "forwards",
         });
         exitFade.onfinish = () => location.assign(heartLink.href);
       });
