@@ -6,16 +6,77 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
-    <title>Garden Gift — Lilium Orientalis</title>
+    <title>Garden Gift — ASCII Heart Welcome</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="styles.css" />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background-color: #050507;
+        color: #fff0f5;
+        font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "SF Mono",
+          Menlo, Consolas, monospace;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      #heart-canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+        touch-action: none;
+        cursor: crosshair;
+      }
+    </style>
   </head>
   <body>
-    <canvas id="garden-canvas"></canvas>
-    <div id="switcher-dock" class="switcher-dock">
-      <nav id="flower-switcher" class="flower-switcher" aria-label="Flower selector"></nav>
-      <p id="flower-subtitle" class="flower-subtitle" aria-live="polite"></p>
-    </div>
-    <script type="module" src="js/main.js"></script>
+    <canvas id="heart-canvas" role="group" aria-label="Heart welcome and keepsake locket"
+      aria-description="After the doors open, choose Garden, Letters, or Keepsakes. L toggles the doors. Escape closes a viewer."
+      aria-keyshortcuts="L R Space"></canvas>
+    <script type="module">
+      import { createHomeHeart } from "./js/home-heart.js";
+
+      const canvas = document.getElementById("heart-canvas");
+      const params = new URLSearchParams(window.location.search);
+      const tParam = params.get("t");
+      const fixedTime =
+        tParam !== null && !Number.isNaN(Number(tParam)) ? Number(tParam) : undefined;
+
+      const heart = createHomeHeart(canvas, {
+        fixedTime,
+        onTextFadeComplete: () => {
+          window.dispatchEvent(new CustomEvent("heart:text-fade-complete"));
+        },
+      });
+      heart.start();
+
+      window.__homeHeart = heart;
+
+      canvas.addEventListener("dblclick", () => {
+        heart.replay();
+      });
+
+      window.addEventListener("keydown", (event) => {
+        if (event.metaKey || event.ctrlKey) return;
+        if (event.target.closest?.("dialog[open]")) return;
+        if (event.code === "Space" && event.target.closest?.("button")) return;
+        if (event.code === "KeyR") {
+          heart.replay();
+        } else if (event.code === "Space") {
+          event.preventDefault();
+          heart.togglePause();
+        }
+      });
+    </script>
   </body>
 </html>

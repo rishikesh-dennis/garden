@@ -1,6 +1,64 @@
 // Standalone Generative ASCII Homepage Heart Module
 // Modular API: createHomeHeart(canvas, options) -> { start, stop, replay, resize, destroy, togglePause, setPaused, getState }
 
+// Edit these collections to personalize the two readers. An empty string adds a blank line.
+export const LETTERS_DATA = [
+  {
+    title: "For you",
+    tag: "The first note",
+    bodyLines: [
+      "I wanted to give you something you could open on any kind of day.",
+      "",
+      "So I made you a little garden that’s always in bloom.",
+    ],
+  },
+  {
+    title: "Take your time",
+    tag: "A note for later",
+    bodyLines: [
+      "Stay a while if you like.",
+      "Pick a flower and watch it grow.",
+      "",
+      "There’s no hurry here.",
+    ],
+  },
+  {
+    title: "One more thing",
+    tag: "Just because",
+    bodyLines: [
+      "There is always one more thing I want to tell you.",
+      "",
+      "I’m glad it’s you.",
+    ],
+  },
+];
+
+export const KEEPSAKES_DATA = [
+  {
+    asciiIcon: ["   .-=-.   ", "  ( (@) )  ", "   '-=-'   ", "     | /)  ", "   (\\|/    "],
+    title: "The first bloom",
+    tag: "The garden",
+    bodyLines: ["I saved the first flower for you.", "", "Come back and see it whenever you like."],
+  },
+  {
+    asciiIcon: ["     *     ", "   .-''.   ", "  (     )  ", "   '-.-'   ", "     ·     "],
+    title: "A little light",
+    tag: "Under the stars",
+    bodyLines: ["A little light from a day worth keeping."],
+  },
+  {
+    asciiIcon: ["   .-. .-.   ", "  (   '   )  ", "   \\     /   ", "    '. .'    ", "      '      "],
+    title: "Room for more",
+    tag: "Inside the locket",
+    bodyLines: ["A place for the little moments we’ll want to come back to."],
+  },
+];
+
+const COMPARTMENT_CARDS = new Map([
+  ["letters", LETTERS_DATA],
+  ["keepsakes", KEEPSAKES_DATA],
+]);
+
 export const HEART_CONFIG = {
   mainGreeting: "I love you",
   phrases: [
@@ -20,6 +78,27 @@ export const HEART_CONFIG = {
     "Saranghae",
     "Aishiteru",
   ],
+  compartments: [
+    {
+      id: "garden", label: "[ 01 · garden ]", title: "Garden",
+      subtitle: "A note among the flowers", accentColor: "#fda4af",
+      asciiEmblem: ["   .-=-.   ", "  ( (@) )  ", "   '-=-'   ", "     | /)  ", "   (\\|/    "],
+      bodyLines: ["I saved the first bloom for you."],
+    },
+    {
+      id: "letters", label: "[ 02 · letters ]", title: "Letters",
+      subtitle: "Inside the envelope", accentColor: "#e9d5ff",
+      asciiEmblem: [" .--------. ", " |\\      /| ", " | \\    / | ", " |  '--'  | ", " '--------' "],
+      bodyLines: ["There is always one more thing I want to tell you."],
+    },
+    {
+      id: "keepsakes", label: "[ 03 · keepsakes ]", title: "Keepsakes",
+      subtitle: "A small collection of stars", accentColor: "#a7f3d0",
+      asciiEmblem: ["     /\\     ", "  .-'  '-.  ", "  '-.  .-'  ", "     \\/     "],
+      bodyLines: ["A little light from a day worth keeping."],
+    },
+  ],
+  onOpenCompartment: null,
   colors: {
     bg: "#050507",
     rainDeep: [42, 8, 21],      // #2a0815
@@ -158,7 +237,7 @@ export function createHomeHeart(canvas, userOptions = {}) {
     config.onTextFadeComplete = userOptions.onTextFadeComplete;
   }
 
-  const fixedTimeOpt =
+  let fixedTimeOpt =
     typeof userOptions.fixedTime === "number" && Number.isFinite(userOptions.fixedTime)
       ? userOptions.fixedTime
       : null;
@@ -250,6 +329,8 @@ export function createHomeHeart(canvas, userOptions = {}) {
   let elapsed = fixedTimeOpt !== null ? fixedTimeOpt : 0;
   let lastTs = 0;
   let fadeCallbackFired = false;
+  let locket = null;
+  const locketNotes = new Map();
 
   // Interactive cursor parallax & proximity ripple
   const ptr = {
@@ -1254,6 +1335,27 @@ export function createHomeHeart(canvas, userOptions = {}) {
     }
   }
 
+  // The original five-phase renderer also supplies the actual shaded shell at the handoff.
+  function renderScene(dt) {
+    const age = elapsed - config.timings.fadeEnd;
+    if (age < 0) return renderFrame(dt);
+    if (age < CLASP_SECONDS) {
+      renderFrame(dt);
+      drawLocketClasp(ctx, centerX, centerY, heartRadiusPx, age);
+      return;
+    }
+    if (!locket) locket = createLocket(canvas, config, locketNotes);
+    if (!locket.ready()) {
+      renderFrame(dt);
+      if (destroyed || !locket) return;
+      locket.layout({
+        w: viewW, h: viewH, cx: centerX, cy: centerY, r: heartRadiusPx, dpr,
+        cellW, cellH, rows, rainCols, frameCanvas, brightCanvas, frameScale: GLYPH_SCALE,
+      });
+    }
+    locket.draw(age, dt, paused);
+  }
+
   function stepFrame(ts) {
     if (destroyed || !running) return;
 
@@ -1268,8 +1370,9 @@ export function createHomeHeart(canvas, userOptions = {}) {
     }
 
     const sparkActiveStrength = smoothstep(config.timings.phase2End - 0.4, config.timings.phase3End, elapsed);
-    updateSparks(paused ? 0 : dt, elapsed, sparkActiveStrength);
-    renderFrame(dt);
+    const emberBoost = elapsed >= config.timings.fadeEnd ? 1.07 : 1;
+    updateSparks(paused ? 0 : dt, elapsed, sparkActiveStrength * emberBoost);
+    renderScene(dt);
 
     rafId = window.requestAnimationFrame(stepFrame);
   }
@@ -1308,9 +1411,10 @@ export function createHomeHeart(canvas, userOptions = {}) {
   }
 
   function onResize() {
+    locket?.invalidate();
     resize();
     if (paused || fixedTimeOpt !== null) {
-      renderFrame(0.016);
+      renderScene(0);
     }
   }
 
@@ -1344,6 +1448,9 @@ export function createHomeHeart(canvas, userOptions = {}) {
   }
 
   function replay() {
+    if (elapsed >= config.timings.fadeEnd) fixedTimeOpt = null;
+    locket?.destroy();
+    locket = null;
     elapsed = 0;
     paused = false;
     fadeCallbackFired = false;
@@ -1364,6 +1471,8 @@ export function createHomeHeart(canvas, userOptions = {}) {
 
   function destroy() {
     stop();
+    locket?.destroy();
+    locket = null;
     destroyed = true;
     canvas.removeEventListener("pointermove", onPointerMove);
     canvas.removeEventListener("pointerdown", onPointerDown);
@@ -1377,6 +1486,8 @@ export function createHomeHeart(canvas, userOptions = {}) {
       paused,
       running,
       fadeCallbackFired,
+      hingeProgress: locket?.progress() ?? 0,
+      openCompartment: locket?.openId() ?? null,
       viewW,
       viewH,
       cols,
@@ -1397,5 +1508,769 @@ export function createHomeHeart(canvas, userOptions = {}) {
     togglePause,
     getState,
     config,
+  };
+}
+
+const CLASP_SECONDS = 0.8;
+const SWING_SECONDS = 1.5;
+
+function drawLocketClasp(ctx, x, y, r, age) {
+  const reveal = smoothstep(0, CLASP_SECONDS, age);
+  if (!reveal) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const pitch = clamp(r * .036, 6, 11);
+  const rows = Math.floor(2 * r / pitch);
+  ctx.font = `bold ${pitch}px ${FONT_FAMILY}`;
+  ctx.shadowColor = "#ed94b4";
+  ctx.shadowBlur = 4;
+  for (let i = 1; i < rows; i++) {
+    const t = i / rows;
+    if (t > reveal + .035) break;
+    const gleam = .5 + .5 * Math.sin(11 * t - 6 * age);
+    ctx.fillStyle = gleam > .65 ? "#fff5f8" : "#fbcfe8";
+    ctx.globalAlpha = (.52 + .42 * gleam) * smoothstep(-.035, .035, reveal - t);
+    ctx.fillText("|:|~|*"[i % 6], 0, (-.92 + 2 * t) * r);
+  }
+  ctx.globalAlpha = smoothstep(.16, .64, age);
+  ctx.font = `bold ${pitch * 1.35}px ${FONT_FAMILY}`;
+  ctx.fillStyle = "#fff5f8";
+  ctx.fillText(".-._   _.-.", 0, -.125 * r - pitch);
+  ctx.fillText("<___{*}___>", 0, -.125 * r);
+  ctx.fillStyle = "#fbcfe8";
+  ctx.fillText("/   \\", 0, -.125 * r + pitch);
+  ctx.restore();
+}
+
+// Sample one half of the same front slice used by buildHeartField. Both leaf
+// projections, the cavity clip and all pointer hits share this contour.
+function locketContour(r) {
+  const points = [];
+  for (let i = 0; i <= 160; i++) {
+    const a = (i / 160 - .5) * Math.PI;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    let lo = 0, hi = 1.8;
+    for (let j = 0; j < 17; j++) {
+      const m = (lo + hi) / 2;
+      if (evalHeartImplicit(dx * m, 0, .08 - dy * m) < 0) lo = m;
+      else hi = m;
+    }
+    points.push({ x: i === 0 || i === 160 ? 0 : dx * lo * r, y: dy * lo * r });
+  }
+  return points;
+}
+
+function polygon(points) {
+  const path = new Path2D();
+  path.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) path.lineTo(points[i].x, points[i].y);
+  path.closePath();
+  return path;
+}
+
+function scalePath(path, x, y = x) {
+  const scaled = new Path2D();
+  scaled.addPath(path, new DOMMatrix([x, 0, 0, y, 0, 0]));
+  return scaled;
+}
+
+function locketChambers(r, compartments) {
+  const lobe = new Path2D();
+  lobe.moveTo(.16, .035);
+  lobe.quadraticCurveTo(.045, .035, .045, -.105);
+  lobe.lineTo(.045, -.68);
+  lobe.bezierCurveTo(.045, -.91, .275, -1.078, .527, -1.078);
+  lobe.bezierCurveTo(.856, -1.078, 1.052, -.824, 1.052, -.526);
+  lobe.bezierCurveTo(1.052, -.323, 1.027, -.171, .939, -.024);
+  lobe.quadraticCurveTo(.902, .035, .807, .035);
+  lobe.closePath();
+  const taper = new Path2D();
+  taper.moveTo(-.805, .135);
+  taper.quadraticCurveTo(0, .111, .805, .135);
+  taper.quadraticCurveTo(.89, .136, .844, .219);
+  taper.bezierCurveTo(.664, .515, .355, .78, .069, .92);
+  taper.quadraticCurveTo(0, .956, -.069, .92);
+  taper.bezierCurveTo(-.355, .78, -.664, .515, -.844, .219);
+  taper.quadraticCurveTo(-.89, .136, -.805, .135);
+  taper.closePath();
+
+  const materials = [
+    { path: scalePath(lobe, -r, r), x: -.53, emblemY: -.60, labelY: -.235,
+      velvet: "#381721", pearl: "#fff5f8", glint: "#fecdd3", glyphs: "·.*+~" },
+    { path: scalePath(lobe, r), x: .53, emblemY: -.60, labelY: -.235,
+      velvet: "#302035", pearl: "#fbcfe8", glint: "#f5d0fe", glyphs: "~,:sf/." },
+    { path: scalePath(taper, r), x: 0, emblemY: .336, labelY: .573,
+      velvet: "#152e2c", pearl: "#f0fdf4", glint: "#bae6fd", glyphs: "·.*+~" },
+  ];
+  return compartments.slice(0, materials.length).map((item, i) => ({ item, ...materials[i] }));
+}
+
+function locketSurface(half, dpr) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = Math.round(2 * half * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, half * dpr, half * dpr);
+  return { canvas, ctx };
+}
+
+function engraveChambers(art, config) {
+  const { r, half, dpr, silhouette, contour, chambers } = art;
+  const base = locketSurface(half, dpr);
+  const detail = locketSurface(half, dpr);
+  const { ctx } = base;
+  ctx.clip(silhouette);
+  detail.ctx.clip(silhouette);
+  const gold = ctx.createLinearGradient(-r, -r, r, r);
+  for (const [at, color] of [[0, "#ffcec3"], [.22, "#d4909c"], [.42, "#6f334a"],
+    [.58, "#dfa0a7"], [.76, "#623143"], [1, "#f6b9be"]]) gold.addColorStop(at, color);
+  ctx.fillStyle = "#241018";
+  ctx.fill(silhouette);
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = r * .045;
+  ctx.stroke(silhouette);
+  ctx.strokeStyle = "#511f35";
+  ctx.lineWidth = Math.max(1, r * .008);
+  ctx.stroke(art.rim);
+  ctx.strokeStyle = gold;
+  ctx.lineWidth = Math.max(.8, r * .005);
+  ctx.stroke(scalePath(silhouette, .951));
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#fbc8ca";
+  ctx.font = `${Math.max(5, r * .028)}px ${FONT_FAMILY}`;
+  for (let i = 2; i < contour.length - 1; i += 4) {
+    const p = contour[i];
+    for (const side of [-1, 1]) ctx.fillText("·", side * p.x * .968, p.y * .968);
+  }
+
+  const ink = detail.ctx;
+  const pitch = clamp(r / 33, 4.2, 8.8);
+  for (const [index, ch] of chambers.entries()) {
+    const { item, path } = ch;
+    const x = ch.x * r, y = ch.emblemY * r;
+    const shade = ctx.createRadialGradient(x - .16 * r, y - .15 * r, .02 * r, x, y, .94 * r);
+    shade.addColorStop(0, ch.velvet);
+    shade.addColorStop(.78, "#130e16");
+    shade.addColorStop(1, config.colors.bg);
+    ctx.fillStyle = shade;
+    ctx.fill(path);
+    ctx.strokeStyle = "#070609";
+    ctx.lineWidth = r * .033;
+    ctx.stroke(path);
+    ctx.strokeStyle = item.accentColor;
+    ctx.globalAlpha = .54;
+    ctx.lineWidth = Math.max(.9, r * .005);
+    ctx.stroke(path);
+    ctx.globalAlpha = 1;
+
+    ink.save();
+    ink.clip(path);
+    ink.textAlign = "center";
+    ink.textBaseline = "middle";
+    ink.font = `500 ${pitch * 1.14}px ${FONT_FAMILY}`;
+    const fromX = index === 1 ? 0 : -1.09 * r;
+    const toX = index === 0 ? 0 : 1.09 * r;
+    const fromY = (index === 2 ? .11 : -1.1) * r;
+    const toY = (index === 2 ? .96 : .05) * r;
+    for (let row = 0, py = fromY; py < toY; row++, py += pitch) {
+      for (let col = 0, px = fromX; px < toX; col++, px += pitch * .84) {
+        const grain = hash2D(col, row, 172 + index);
+        const band = .5 + .5 * Math.cos(px / r * 7 + py / r * 17 + index);
+        const center = Math.hypot((px - x) / (.48 * r), (py - y) / (.40 * r));
+        ink.globalAlpha = (.12 + .58 * grain * band) * (.17 + .83 * smoothstep(.42, 1.2, center));
+        ink.fillStyle = grain > .88 ? ch.glint : item.accentColor;
+        ink.fillText(ch.glyphs[Math.min(ch.glyphs.length - 1, Math.floor(grain * ch.glyphs.length))], px, py);
+      }
+    }
+    ink.restore();
+
+    ctx.save();
+    ctx.clip(path);
+    ctx.fillStyle = ch.glint;
+    const emblemSize = clamp(r * (index === 2 ? .061 : .071), 8, 22);
+    ctx.font = `600 ${emblemSize}px ${FONT_FAMILY}`;
+    const lines = item.asciiEmblem;
+    const spacing = emblemSize * .91;
+    lines.forEach((line, i) => ctx.fillText(line, x, y + (i - (lines.length - 1) / 2) * spacing, .78 * r));
+    const labelPx = clamp(r * .08, 12.3, 18);
+    ctx.font = `bold ${labelPx}px ${FONT_FAMILY}`;
+    ctx.fillStyle = ch.pearl;
+    ctx.shadowColor = "#080609";
+    ctx.shadowBlur = 2.5;
+    ctx.fillText(item.label, x, ch.labelY * r, (index === 2 ? 1.12 : .895) * r);
+    ctx.restore();
+  }
+  // Small inlaid studs at the junction of the three chambers and at the point.
+  ctx.fillStyle = "#efc4c2";
+  ctx.font = `${clamp(r * .049, 7, 14)}px ${FONT_FAMILY}`;
+  ctx.fillText("✧", 0, .082 * r);
+  ctx.fillText("·", 0, .991 * r);
+  return { base: base.canvas, detail: detail.canvas };
+}
+
+function locketRain(scene) {
+  const { rainCols, cellW, cellH, dpr } = scene;
+  const stripW = Math.ceil((cellW + 2) * dpr);
+  const stripH = Math.ceil((2 + Math.max(1, ...rainCols.map(c => c.len))) * cellH * dpr);
+  const atlas = document.createElement("canvas");
+  atlas.width = Math.max(1, rainCols.length) * stripW;
+  atlas.height = stripH;
+  const ctx = atlas.getContext("2d");
+  ctx.scale(dpr, dpr);
+  ctx.font = `600 ${cellH * 1.13}px ${FONT_FAMILY}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  rainCols.forEach((c, i) => {
+    const shade = ctx.createLinearGradient(0, 0, 0, c.len * cellH);
+    shade.addColorStop(0, "#2b0714");
+    shade.addColorStop(.57, "#461024");
+    shade.addColorStop(1, "#6b1432");
+    for (let k = 0; k < c.len; k++) {
+      const lum = (1 - k / c.len) ** 1.35;
+      ctx.fillStyle = k === 0 ? "#6b1432" : shade;
+      ctx.globalAlpha = (.72 + .28 * c.bright) * lerp(.58, 1, lum);
+      const glyph = k === 0 ? "#" : ASCII_CHARS[(k * 3 + c.col) % 9];
+      ctx.fillText(glyph, (i + .5) * stripW / dpr, (c.len - k - .5) * cellH);
+    }
+  });
+  return (g, t) => {
+    rainCols.forEach((c, i) => {
+      const head = (c.offset + t * c.speed) % (scene.rows + c.len * 1.4);
+      const y = (head - c.len + 1) * cellH;
+      g.drawImage(atlas, i * stripW, 0, stripW, stripH, c.col * cellW - 1, y, stripW / dpr, stripH / dpr);
+    });
+  };
+}
+
+function buildLocketArt(scene, config) {
+  const { r, dpr, cx, cy, frameCanvas, frameScale, brightCanvas } = scene;
+  const half = Math.ceil(1.28 * r * dpr) / dpr;
+  const contour = locketContour(r);
+  const mirror = contour.slice(1, -1).reverse().map(p => ({ x: -p.x, y: p.y }));
+  const silhouette = polygon(contour.concat(mirror));
+  const shell = locketSurface(half, dpr);
+  const g = shell.ctx;
+  g.clip(silhouette);
+  const width = frameCanvas.width / frameScale, height = frameCanvas.height / frameScale;
+  g.drawImage(frameCanvas, -cx, -cy, width, height);
+  g.globalCompositeOperation = "screen";
+  g.globalAlpha = .44;
+  g.drawImage(brightCanvas, -cx, -cy, width, height);
+  drawLocketClasp(g, 0, 0, r, CLASP_SECONDS);
+  const chambers = locketChambers(r, config.compartments);
+  const art = {
+    ...scene, half, contour, silhouette, rim: scalePath(silhouette, .988), shell: shell.canvas, chambers,
+    hinge: Math.max(...contour.map(p => p.x)), rain: locketRain(scene),
+    // This identity-transform context uses local CSS pixels for every hit test.
+    hit: document.createElement("canvas").getContext("2d"),
+  };
+  return Object.assign(art, engraveChambers(art, config));
+}
+
+function poseLocket(art, progress) {
+  const { w, h, cx, cy, r, hinge, contour } = art;
+  const wide = smoothstep(480, 980, w);
+  const radians = Math.PI / 180;
+  const clearanceAngle = lerp(109, 117, wide) * radians;
+  // Reserve the same cavity width, with about 7% less lateral travel at full swing.
+  const theta = progress * lerp(104.1, 111.15, wide) * radians;
+  const lens = 5.2 * hinge;
+  const cosine = Math.cos(theta), sine = Math.sin(theta);
+  // Rotate about each fixed outer pin. The free edge comes towards the viewer.
+  function project(side, x, y) {
+    const distance = hinge - side * x;
+    const zoom = lens / (lens - distance * sine);
+    return { x: side * (hinge - distance * cosine * zoom), y: y * zoom, zoom };
+  }
+  const openWidth = hinge * (1 - Math.cos(clearanceAngle) / (1 - Math.sin(clearanceAngle) / 5.2));
+  const fitOpen = Math.min(1, (Math.min(cx, w - cx) - 12) / (openWidth + 2));
+  let scale = lerp(1, fitOpen, smoothstep(0, 1, progress));
+  const wings = [-1, 1].map(side => {
+    const outline = contour.map(p => project(side, side * p.x, p.y));
+    for (const p of outline) {
+      if (p.y < 0) scale = Math.min(scale, (cy - 12) / -p.y);
+      if (p.y > 0) scale = Math.min(scale, (h - cy - 12) / p.y);
+      scale = Math.min(scale, (Math.min(cx, w - cx) - 10) / (Math.abs(p.x) + 1));
+    }
+    const inset = contour.map(p => project(side, side * (.92 * p.x + .033 * r), p.y * .92));
+    const strips = [];
+    const count = progress === 0 ? 1 : 30;
+    const width = hinge / count;
+    for (let i = 0; i < count; i++) {
+      const src = (side < 0 ? -hinge : 0) + i * width;
+      const a = project(side, src, 0), b = project(side, src + width, 0);
+      strips.push({ src, width, x: a.x, zoomX: (b.x - a.x) / width, zoomY: (a.zoom + b.zoom) / 2 });
+    }
+    return { side, path: polygon(outline), engraving: polygon(inset), strips };
+  });
+  return { scale, wings };
+}
+
+function locketLight(ctx, x, y, radius, tint) {
+  const light = ctx.createRadialGradient(x, y, 0, x, y, radius);
+  light.addColorStop(0, tint);
+  light.addColorStop(.46, tint + "b0");
+  light.addColorStop(.76, tint + "40");
+  light.addColorStop(1, tint + "00");
+  return light;
+}
+
+function glowLocketEdge(ctx, path, color, r, strength) {
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  ctx.strokeStyle = color;
+  ctx.lineJoin = "round";
+  for (const [width, opacity] of [[.058, .07], [.033, .14], [.015, .23], [.005, .72]]) {
+    ctx.globalAlpha = opacity * strength;
+    ctx.lineWidth = Math.max(.85, width * r);
+    ctx.stroke(path);
+  }
+  ctx.restore();
+}
+
+function paintLocketEmbers(ctx, r, t) {
+  const baseCount = 22;
+  ctx.font = `700 ${clamp(r * .039, 7, 12)}px ${FONT_FAMILY}`;
+  for (let i = 0; i < baseCount + 2; i++) {
+    const cycle = hash2D(i, 1, 911) + t * (.11 + .016 * (i % 5));
+    // One steady extra ember and one every other cycle add 1.5 on average.
+    if (i === baseCount + 1 && Math.floor(cycle) % 2) continue;
+    const age = cycle % 1;
+    const x = (hash2D(i, 3, 413) - .5) * 2.48 + .05 * Math.sin(5 * age + i);
+    const y = -1.035 - .64 * age;
+    ctx.globalAlpha = .74 * Math.sin(Math.PI * age) ** 2;
+    ctx.fillStyle = i % 3 ? "#fda4af" : "#fff5f8";
+    ctx.fillText(i % 3 ? "·" : "+", x * r, y * r);
+  }
+}
+
+function paintLocket(art, pose, progress, hover, t, bg, g) {
+  const { w, h, cx, cy, r, dpr, half, hinge } = art;
+  g.save();
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.globalCompositeOperation = "source-over";
+  g.globalAlpha = 1;
+  g.fillStyle = bg;
+  g.fillRect(0, 0, w, h);
+  art.rain(g, t);
+  g.translate(cx, cy);
+  g.scale(pose.scale, pose.scale);
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+
+  // The light moves in screen-facing space, independent of the hinge pose.
+  const phase = t * Math.PI / 6;
+  const sweepX = Math.sin(phase);
+  const sweepY = Math.sin(phase + .8);
+  const lightX = .90 * r * sweepX;
+  const lightY = r * (-.23 + .69 * sweepY);
+  if (progress > .12) {
+    const cavityAlpha = smoothstep(.12, .30, progress);
+    g.save();
+    g.clip(art.silhouette);
+    g.globalAlpha = cavityAlpha;
+    g.drawImage(art.base, -half, -half, 2 * half, 2 * half);
+    g.drawImage(art.detail, -half, -half, 2 * half, 2 * half);
+    for (const [i, ch] of art.chambers.entries()) {
+      const selected = hover === ch.item.id;
+      g.save();
+      g.clip(ch.path);
+      if (selected) {
+        g.globalCompositeOperation = "screen";
+        g.drawImage(art.detail, -half, -half, 2 * half, 2 * half);
+        g.globalCompositeOperation = "source-over";
+      }
+      const glyphSize = clamp(r * .047, 7, 15);
+      g.font = `600 ${glyphSize}px ${FONT_FAMILY}`;
+      // A few moving glyphs travel through the much denser engraved field.
+      for (let j = 0; j < 18; j++) {
+        const phase = (hash2D(j, i, 321) + t * (.031 + .004 * (j % 5))) % 1;
+        let x = ch.x + (hash2D(j, i, 739) - .5) * (i === 2 ? 1.67 : .99);
+        let y = i === 2 ? .93 - .83 * phase : .04 - 1.14 * phase;
+        if (i === 1) x += .095 * Math.sin(phase * 5 + j);
+        if (i === 2) y += .05 * Math.sin(6 * x + t * .38);
+        if (Math.abs(x - ch.x) < .39 && (Math.abs(y - ch.emblemY) < .20 || Math.abs(y - ch.labelY) < .082)) continue;
+        g.globalAlpha = cavityAlpha * Math.sin(Math.PI * phase) * (selected ? .92 : .59);
+        g.fillStyle = j % 3 ? ch.glint : ch.pearl;
+        g.fillText(ch.glyphs[j % ch.glyphs.length], x * r, y * r);
+      }
+      g.restore();
+      const sheen = locketLight(g, lightX, lightY, 1.65 * r, ch.glint);
+      glowLocketEdge(g, ch.path, sheen, r, .67 * cavityAlpha);
+      if (selected) glowLocketEdge(g, ch.path, ch.item.accentColor, r, .86 * cavityAlpha);
+    }
+    g.restore();
+    const rimLight = locketLight(g, lightX, lightY, 1.65 * r, "#ffc3cc");
+    glowLocketEdge(g, art.rim, rimLight, r, .91 * cavityAlpha);
+  }
+
+  const edge = smoothstep(.02, .60, progress);
+  for (const wing of pose.wings) {
+    for (const s of wing.strips) {
+      if (Math.abs(s.zoomX) < .001) continue;
+      g.save();
+      g.translate(s.x, 0);
+      g.scale(s.zoomX, s.zoomY);
+      // A subpixel overlap prevents hairlines between perspective strips.
+      const width = s.width + (progress > 0 ? .35 / dpr : 0);
+      g.drawImage(art.shell, (s.src + half) * dpr, 0, width * dpr, art.shell.height,
+        0, -half, width, 2 * half);
+      g.restore();
+    }
+    if (edge) {
+      g.save();
+      g.globalAlpha = edge * (hover === "wing" ? .88 : .59);
+      g.strokeStyle = "#fbb9c5";
+      g.lineWidth = Math.max(.9, .006 * r);
+      g.stroke(wing.path);
+      g.globalAlpha *= smoothstep(.72, .96, progress) * .8;
+      g.strokeStyle = "#e39da6";
+      g.setLineDash([.013 * r, .013 * r]);
+      g.stroke(wing.engraving);
+      g.restore();
+
+      const light = locketLight(g, wing.side * (hinge + .21 * r) + .22 * r * sweepX,
+        r * (-.29 + .71 * sweepY), .86 * r, "#ff9dbb");
+      g.save();
+      g.globalCompositeOperation = "screen";
+      g.globalAlpha = .20 * edge;
+      g.fillStyle = light;
+      g.fill(wing.path);
+      g.restore();
+      glowLocketEdge(g, wing.path, light, r, .76 * edge);
+    }
+  }
+  // Three small knuckles keep the lateral hinges visible even when the leaves are edge-on.
+  if (edge) {
+    g.globalAlpha = edge;
+    for (const side of [-1, 1]) {
+      const x = side * hinge, width = Math.max(2.5, r * .028);
+      for (let j = 0; j < 3; j++) {
+        const y = r * (-.54 + j * .071);
+        g.fillStyle = "#713a4c";
+        g.fillRect(x - width / 2, y, width, r * .061);
+        g.fillStyle = "#f4c2c2";
+        g.fillRect(x - width * .23, y, width * .27, r * .058);
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
+  paintLocketEmbers(g, r, t);
+  g.restore();
+}
+
+function makeLocketPortal(canvas, notes) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "heart-locket-portal";
+  // Keep the default portal usable by any page that imports createHomeHeart.
+  dialog.innerHTML = `
+    <style>
+      .heart-locket-portal {
+        --accent: #fda4af;
+        position: fixed; inset: 0; margin: auto; box-sizing: border-box;
+        width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
+        padding: 0; border: 0; overflow: auto; background: #050507;
+        color: #fff5f8; font: 14px/1.55 Consolas, Menlo, monospace;
+        text-align: center; box-shadow: 0 12px 60px #000a, 0 0 18px color-mix(in srgb, var(--accent) 15%, transparent);
+      }
+      .heart-locket-portal[open] { animation: heart-portal-in 170ms ease-out both; }
+      .heart-locket-portal[open][data-closing] { animation: heart-portal-out 150ms ease-in both; }
+      .heart-locket-portal::backdrop { background: rgb(5 5 7 / 56%); animation: heart-backdrop-in 170ms ease-out; }
+      .heart-locket-portal[data-closing]::backdrop { animation: heart-backdrop-in 150ms ease-in reverse both; }
+      .heart-locket-portal .locket-paper { position: relative; padding: 34px clamp(20px, 6vw, 42px) 26px; }
+      .heart-locket-portal .locket-frame {
+        position: absolute; inset: 3px; display: grid; grid-template-columns: 1ch 1fr 1ch;
+        grid-template-rows: 1em 1fr 1em; color: var(--accent); font: 16px/1 Consolas, Menlo, monospace;
+        text-shadow: 0 0 6px var(--accent); pointer-events: none; user-select: none;
+      }
+      .heart-locket-portal .locket-frame span { min-width: 0; min-height: 0; overflow: hidden; white-space: pre; }
+      .heart-locket-portal pre { margin: 0 0 16px; color: var(--accent); font: bold 17px/1.06 Consolas, Menlo, monospace; }
+      .heart-locket-portal h2 { margin: 0; color: #fff5f8; font: 700 clamp(21px, 5vw, 27px)/1.2 Consolas, Menlo, monospace; }
+      .heart-locket-portal p { margin: 6px 0 18px; color: var(--accent); font-size: 12px; }
+      .heart-locket-portal .locket-note {
+        display: grid; align-content: center; min-height: 87px; margin-bottom: 14px; padding: 10px 8px;
+        background: #100d12; border-block: 1px dotted #63505b;
+      }
+      .heart-locket-portal .locket-copy {
+        min-width: 0; max-height: min(42dvh, 260px); overflow: auto; scrollbar-gutter: stable both-edges;
+        padding: 2px; color: #f6e5ec; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+      }
+      .heart-locket-portal textarea {
+        display: block; box-sizing: border-box; width: 100%; margin: 0; padding: 0 2px;
+        field-sizing: content; min-height: 1lh; max-height: min(7.75em, 26dvh); overflow: auto;
+        scrollbar-gutter: stable both-edges; background: transparent; color: #f6e5ec; border: 0;
+        border-radius: 0; font: 14px/1.55 Consolas, Menlo, monospace; text-align: center;
+        resize: none; user-select: text; -webkit-user-select: text;
+      }
+      .heart-locket-portal button { min-height: 44px; padding: 4px 12px; border: 0;
+        background: transparent; color: var(--accent); font: bold 13px Consolas, Menlo, monospace; cursor: pointer; }
+      .heart-locket-portal button:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+      .heart-locket-portal button:disabled { opacity: .46; cursor: default; }
+      .heart-locket-portal .locket-pages {
+        display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px;
+        margin: -4px 0 5px; border-bottom: 1px solid #342731;
+      }
+      .heart-locket-portal .locket-pages button { padding-inline: 4px; white-space: nowrap; }
+      .heart-locket-portal .locket-pages button:first-child { justify-self: start; }
+      .heart-locket-portal .locket-pages button:last-child { justify-self: end; }
+      .heart-locket-portal .locket-pages output { color: #e7cdda; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .heart-locket-portal [hidden] { display: none; }
+      .heart-locket-portal :is(button, textarea):focus-visible { outline: 1px dashed var(--accent); outline-offset: 2px; }
+      @keyframes heart-portal-in { from { opacity: 0; transform: translateY(5px) scale(.985); } to { opacity: 1; transform: none; } }
+      @keyframes heart-portal-out { from { opacity: 1; } to { opacity: 0; transform: translateY(3px); } }
+      @keyframes heart-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) {
+        .heart-locket-portal[open], .heart-locket-portal[open]::backdrop { animation-duration: 1ms; }
+      }
+    </style>
+    <div class="locket-paper">
+      <div class="locket-frame" aria-hidden="true"></div>
+      <pre aria-hidden="true"></pre>
+      <h2 aria-live="polite"></h2><p></p>
+      <div class="locket-note">
+        <div class="locket-copy" tabindex="0" aria-label="Card text" hidden></div>
+        <textarea aria-label="Compartment note" rows="3" spellcheck="true"></textarea>
+      </div>
+      <nav class="locket-pages" aria-label="Card navigation" hidden>
+        <button type="button" data-turn="prev">[ ← prev ]</button>
+        <output aria-label="Card position"></output>
+        <button type="button" data-turn="next">[ next → ]</button>
+      </nav>
+      <button type="button" class="locket-back" autofocus>[ ← back to heart ]</button>
+    </div>`;
+  const border = dialog.querySelector(".locket-frame");
+  const rule = "═".repeat(90), side = "║\n".repeat(65);
+  for (const text of ["╔", rule, "╗", side, "", side, "╚", rule, "╝"]) {
+    const part = document.createElement("span");
+    part.textContent = text;
+    border.append(part);
+  }
+  const emblem = dialog.querySelector("pre");
+  const heading = dialog.querySelector("h2");
+  const tag = dialog.querySelector("p");
+  const note = dialog.querySelector("textarea");
+  const copy = dialog.querySelector(".locket-copy");
+  const pages = dialog.querySelector(".locket-pages");
+  const counter = pages.querySelector("output");
+  const prev = pages.querySelector('[data-turn="prev"]');
+  const next = pages.querySelector('[data-turn="next"]');
+  const back = dialog.querySelector(".locket-back");
+  let item = null, closeTimer = 0;
+  let cards = [], cardIndex = 0;
+
+  function renderCard() {
+    const card = cards[cardIndex];
+    emblem.textContent = (card?.asciiIcon ?? item.asciiEmblem).join("\n");
+    heading.textContent = card?.title ?? item.title;
+    tag.textContent = card?.tag ?? item.subtitle;
+    tag.hidden = !tag.textContent;
+    if (card) {
+      copy.textContent = card.bodyLines.join("\n");
+      copy.scrollTop = 0;
+      counter.textContent = `${cardIndex + 1} / ${cards.length}`;
+    } else {
+      note.value = notes.get(item.id) ?? item.bodyLines.join("\n");
+    }
+  }
+  function turnCard(direction) {
+    if (cards.length < 2 || closeTimer) return;
+    cardIndex = (cardIndex + direction + cards.length) % cards.length;
+    renderCard();
+  }
+  function finishClose() {
+    clearTimeout(closeTimer);
+    closeTimer = 0;
+    if (dialog.open) dialog.close();
+    delete dialog.dataset.closing;
+    item = null;
+  }
+  function close() {
+    if (!dialog.open || closeTimer) return;
+    dialog.dataset.closing = "";
+    closeTimer = window.setTimeout(finishClose, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 150);
+  }
+  back.addEventListener("click", close);
+  prev.addEventListener("click", () => turnCard(-1));
+  next.addEventListener("click", () => turnCard(1));
+  note.addEventListener("input", () => { if (item) notes.set(item.id, note.value); });
+  dialog.addEventListener("cancel", e => { e.preventDefault(); close(); });
+  dialog.addEventListener("click", e => {
+    if (e.target !== dialog) return;
+    const b = dialog.getBoundingClientRect();
+    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) close();
+  });
+  canvas.parentElement.append(dialog);
+  return {
+    id: () => item?.id ?? null,
+    open(compartment) {
+      if (dialog.open) return;
+      item = compartment;
+      cards = COMPARTMENT_CARDS.get(item.id) ?? [];
+      cardIndex = 0;
+      const hasCards = cards.length > 0;
+      copy.hidden = pages.hidden = !hasCards;
+      note.hidden = hasCards;
+      prev.disabled = next.disabled = cards.length < 2;
+      dialog.style.setProperty("--accent", item.accentColor);
+      dialog.setAttribute("aria-label", item.title);
+      renderCard();
+      dialog.showModal();
+    },
+    close,
+    destroy() { finishClose(); dialog.remove(); },
+  };
+}
+
+function createLocket(canvas, config, notes) {
+  const ctx = canvas.getContext("2d");
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  const cursor = canvas.style.cursor;
+  let art = null, pose = null, portal = null, swing = null;
+  let gardenFade = null;
+  let progress = 0, time = null, hover = null, focus = null, pointer = null;
+  const buttonMap = new Map();
+
+  // Native fallback descendants make the painted regions reachable by keyboard.
+  const controls = document.createElement("span");
+  function button(id, label, action) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.addEventListener("click", e => { e.stopPropagation(); action(); }, options);
+    b.addEventListener("focus", () => { focus = id; }, options);
+    b.addEventListener("blur", () => { focus = null; }, options);
+    controls.append(b);
+    buttonMap.set(id, b);
+  }
+  button("wing", "Toggle locket doors (L)", toggle);
+  for (const item of config.compartments.slice(0, 3)) button(item.id, item.label, () => open(item));
+  canvas.append(controls);
+
+  function hit(x, y) {
+    if (!pose || !art) return null;
+    const localX = (x - art.cx) / pose.scale, localY = (y - art.cy) / pose.scale;
+    for (const wing of pose.wings) {
+      if (art.hit.isPointInPath(wing.path, localX, localY)) return "wing";
+    }
+    // The pin remains an easy touch target as the leaf passes through 90 degrees.
+    if (Math.abs(Math.abs(localX) - art.hinge) < 12 / pose.scale &&
+        Math.abs(localY + .44 * art.r) < Math.max(16 / pose.scale, .13 * art.r)) return "wing";
+    if (progress <= .12 || !art.hit.isPointInPath(art.silhouette, localX, localY)) return null;
+    return art.chambers.find(ch => art.hit.isPointInPath(ch.path, localX, localY))?.item.id ?? null;
+  }
+  function updateHover() {
+    hover = pointer && hit(pointer.x, pointer.y);
+    canvas.style.cursor = hover ? "pointer" : cursor;
+  }
+  function point(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) * art.w / rect.width, y: (e.clientY - rect.top) * art.h / rect.height };
+  }
+  function move(e) {
+    if (!art) return;
+    pointer = point(e);
+    updateHover();
+  }
+  function leave() { pointer = null; updateHover(); }
+  function toggle() {
+    if (!pose || gardenFade) return;
+    portal?.close();
+    const to = (swing?.to ?? 1) === 1 ? 0 : 1;
+    swing = { from: progress, to, age: 0, duration: Math.max(.18, SWING_SECONDS * Math.abs(to - progress)) };
+  }
+  function cancelGardenFade() {
+    if (!gardenFade) return;
+    gardenFade.onfinish = null;
+    gardenFade.cancel();
+    gardenFade = null;
+  }
+  function enterGarden() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      window.location.assign("garden.html");
+      return;
+    }
+    gardenFade = canvas.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: 300, easing: "ease-in-out", fill: "forwards",
+    });
+    gardenFade.onfinish = () => window.location.assign("garden.html");
+  }
+  function open(item) {
+    if (progress <= .12 || portal?.id() || gardenFade) return;
+    if (typeof config.onOpenCompartment === "function") {
+      config.onOpenCompartment(item);
+      return;
+    }
+    if (item.id === "garden") {
+      enterGarden();
+      return;
+    }
+    portal ??= makeLocketPortal(canvas, notes);
+    portal.open(item);
+  }
+  canvas.addEventListener("pointermove", move, options);
+  canvas.addEventListener("pointerdown", move, options);
+  canvas.addEventListener("pointerleave", leave, options);
+  canvas.addEventListener("pointercancel", leave, options);
+  window.addEventListener("pageshow", e => {
+    if (e.persisted) cancelGardenFade();
+  }, options);
+  canvas.addEventListener("click", e => {
+    if (!art || e.button !== 0 || e.target !== canvas) return;
+    const p = point(e);
+    const id = hit(p.x, p.y);
+    if (id === "wing") toggle();
+    else if (id) open(art.chambers.find(ch => ch.item.id === id).item);
+  }, options);
+  canvas.addEventListener("dblclick", e => {
+    if (!art) return;
+    const p = point(e);
+    if (hit(p.x, p.y)) e.stopImmediatePropagation();
+  }, { ...options, capture: true });
+  window.addEventListener("keydown", e => {
+    if (e.code !== "KeyL" || e.repeat || e.altKey || e.ctrlKey || e.metaKey ||
+        e.target.closest?.("textarea, input, [contenteditable=true]")) return;
+    e.preventDefault();
+    toggle();
+  }, options);
+
+  return {
+    ready: () => !!art,
+    progress: () => progress,
+    openId: () => portal?.id() ?? null,
+    invalidate() { art = pose = null; },
+    layout(scene) { art = buildLocketArt(scene, config); },
+    draw(age, dt, paused) {
+      const previous = progress;
+      if (swing) {
+        swing.age = Math.min(swing.age + dt, swing.duration);
+        progress = lerp(swing.from, swing.to, easeOutCubic(swing.age / swing.duration));
+      } else {
+        progress = easeOutCubic((age - CLASP_SECONDS) / SWING_SECONDS);
+      }
+      if (!pose || progress !== previous) {
+        pose = poseLocket(art, progress);
+        updateHover();
+        for (const ch of art.chambers) {
+          const x = art.cx + ch.x * art.r * pose.scale, y = art.cy + ch.labelY * art.r * pose.scale;
+          buttonMap.get(ch.item.id).disabled = hit(x, y) !== ch.item.id;
+        }
+        buttonMap.get("wing").setAttribute("aria-expanded", String(progress > .12));
+      }
+      if (time === null) time = config.timings.fadeEnd + age;
+      else if (!paused) time += dt;
+      paintLocket(art, pose, progress, hover || focus, time, config.colors.bg, ctx);
+    },
+    destroy() {
+      cancelGardenFade();
+      listeners.abort();
+      controls.remove();
+      portal?.destroy();
+      canvas.style.cursor = cursor;
+    },
   };
 }
