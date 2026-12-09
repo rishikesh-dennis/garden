@@ -53,11 +53,42 @@ const COL_CALYX_HIGH = [139, 195, 122];
 const CARN_U = 96;
 const CARN_V = 128;
 
-export function createCarnationTextureLUT(seed) {
+const PINK_PALETTE = {
+  stops: [
+    [182, 62, 90],
+    [224, 92, 120],
+    [244, 138, 162],
+    [250, 166, 188],
+    [255, 198, 214],
+  ],
+  rimRgb: [255, 226, 236],
+  rimMix: 0.90,
+  toothRgb: [255, 245, 249],
+  toothMix: 0.95,
+  striaWeight: 0.40,
+  grooveRgb: null,
+  grooveMix: 0,
+  warmCore: null,
+  petalKind: KIND_CARN_PETAL,
+  edgeKind: KIND_CARN_EDGE,
+};
+
+export function createCarnationTextureLUT(seed, palette = PINK_PALETTE) {
   const tex = new Uint8Array(CARN_U * CARN_V * 4);
   const teeth = 5 + (seed % 3); // 5..7 bold visible zigzag teeth across each fan arc
   const freqMain = 14 + (seed % 4);
   const freqBroad = 5 + (seed % 3);
+  const stops = palette.stops || PINK_PALETTE.stops;
+  const rimRgb = palette.rimRgb || PINK_PALETTE.rimRgb;
+  const rimMix = palette.rimMix ?? 0.90;
+  const toothRgb = palette.toothRgb || PINK_PALETTE.toothRgb;
+  const toothMix = palette.toothMix ?? 0.95;
+  const striaWeight = palette.striaWeight ?? 0.40;
+  const grooveRgb = palette.grooveRgb || null;
+  const grooveMix = palette.grooveMix ?? 0;
+  const warmCore = palette.warmCore || null;
+  const baseKind = palette.petalKind ?? KIND_CARN_PETAL;
+  const edgeKind = palette.edgeKind ?? KIND_CARN_EDGE;
 
   for (let iu = 0; iu < CARN_U; iu++) {
     const u = (iu + 0.5) / CARN_U;
@@ -92,44 +123,58 @@ export function createCarnationTextureLUT(seed) {
       const broadVein = 0.5 + 0.5 * Math.cos(fanV * Math.PI * freqBroad + seed * 1.3);
       const striaLift = (fineVein - 0.5) * 0.18 + (broadVein - 0.5) * 0.14;
 
-      // Radial petal color gradient + rich inner coral fold + luminous frosted blush-ivory sawtooth margins
+      // Radial petal color gradient + rich inner fold + luminous sawtooth margins
       let r, g, b;
-      const uTone = clamp(u + striaLift * 0.40, 0, 1);
+      const uTone = clamp(u + striaLift * striaWeight, 0, 1);
       if (uTone < 0.22) {
         const t = uTone / 0.22;
-        r = lerp(182, 224, t);
-        g = lerp(62, 92, t);
-        b = lerp(90, 120, t);
+        r = lerp(stops[0][0], stops[1][0], t);
+        g = lerp(stops[0][1], stops[1][1], t);
+        b = lerp(stops[0][2], stops[1][2], t);
       } else if (uTone < 0.44) {
         const t = (uTone - 0.22) / 0.22;
-        r = lerp(224, 244, t);
-        g = lerp(92, 138, t);
-        b = lerp(120, 162, t);
+        r = lerp(stops[1][0], stops[2][0], t);
+        g = lerp(stops[1][1], stops[2][1], t);
+        b = lerp(stops[1][2], stops[2][2], t);
       } else if (uTone < 0.66) {
         const t = (uTone - 0.44) / 0.22;
-        r = lerp(244, 250, t);
-        g = lerp(138, 166, t);
-        b = lerp(162, 188, t);
+        r = lerp(stops[2][0], stops[3][0], t);
+        g = lerp(stops[2][1], stops[3][1], t);
+        b = lerp(stops[2][2], stops[3][2], t);
       } else {
         const t = smoothstep(0.66, 0.90, uTone);
-        r = lerp(250, 255, t);
-        g = lerp(166, 198, t);
-        b = lerp(188, 214, t);
+        r = lerp(stops[3][0], stops[4][0], t);
+        g = lerp(stops[3][1], stops[4][1], t);
+        b = lerp(stops[3][2], stops[4][2], t);
       }
 
-      // Crisp bright frosted baby-pink -> blush-ivory edge highlighting EVERY zigzag tooth
-      let kind = KIND_CARN_PETAL;
+      if (warmCore && u < warmCore.reachU) {
+        const wt = (1 - smoothstep(0.04, warmCore.reachU, u)) * warmCore.strength * (0.55 + 0.45 * (1 - absV));
+        r = lerp(r, warmCore.rgb[0], wt);
+        g = lerp(g, warmCore.rgb[1], wt);
+        b = lerp(b, warmCore.rgb[2], wt);
+      }
+
+      if (grooveRgb && grooveMix > 0 && dEdge >= 0.14 && dEdge < 0.30) {
+        const gt = Math.sin(clamp((dEdge - 0.14) / 0.16, 0, 1) * Math.PI) * grooveMix;
+        r = lerp(r, grooveRgb[0], gt);
+        g = lerp(g, grooveRgb[1], gt);
+        b = lerp(b, grooveRgb[2], gt);
+      }
+
+      // Crisp bright edge highlighting EVERY zigzag tooth
+      let kind = baseKind;
       if (dEdge < 0.24) {
         const rimT = smoothstep(0.24, 0.055, dEdge);
         const toothHi = smoothstep(0.11, 0.0, dEdge);
-        r = lerp(r, 255, rimT * 0.90);
-        g = lerp(g, 226, rimT * 0.90);
-        b = lerp(b, 236, rimT * 0.90);
+        r = lerp(r, rimRgb[0], rimT * rimMix);
+        g = lerp(g, rimRgb[1], rimT * rimMix);
+        b = lerp(b, rimRgb[2], rimT * rimMix);
         if (toothHi > 0.01) {
-          r = lerp(r, 255, toothHi * 0.95);
-          g = lerp(g, 245, toothHi * 0.95);
-          b = lerp(b, 249, toothHi * 0.95);
-          kind = KIND_CARN_EDGE;
+          r = lerp(r, toothRgb[0], toothHi * toothMix);
+          g = lerp(g, toothRgb[1], toothHi * toothMix);
+          b = lerp(b, toothRgb[2], toothHi * toothMix);
+          kind = edgeKind;
         }
       }
 
@@ -144,9 +189,35 @@ export function createCarnationTextureLUT(seed) {
   return tex;
 }
 
-const CARN_TEXTURES = Array.from({ length: 8 }, (_, i) =>
-  createCarnationTextureLUT(101 + i * 29)
-);
+export function buildCarnationTextures(palette = PINK_PALETTE) {
+  return Array.from({ length: 8 }, (_, i) =>
+    createCarnationTextureLUT(101 + i * 29, palette)
+  );
+}
+
+const CARN_TEXTURES = buildCarnationTextures(PINK_PALETTE);
+
+export const PINK_CARN_THEME = {
+  textures: CARN_TEXTURES,
+  petalKind: KIND_CARN_PETAL,
+  edgeKind: KIND_CARN_EDGE,
+  throatRgb: [196, 84, 114],
+  sssRgb: [255, 232, 245],
+  sssMix: 0.15,
+  litMinLo: 0.75,
+  litMinHi: 0.80,
+  litBase: 0.89,
+  litKey: 0.22,
+  litMax: 1.15,
+  pocketAOFloor: 0.85,
+  pocketAOSpan: 0.22,
+  tierAOStrength: 0,
+  calyxDeep: COL_CALYX_DEEP,
+  calyxMid: COL_CALYX_MID,
+  calyxHigh: COL_CALYX_HIGH,
+  glaucousStem: true,
+  pollenOffset: 3,
+};
 
 // 5 Concentric Plump Globular Pom-Pom Whorls
 const CARN_TIERS = [
@@ -512,12 +583,27 @@ export const BQ_CARN_LEAVES_SPEC = [
   { stemIndex: 6, t: 0.46, side: 1, yaw: 0.26, len: 0.15, width: 0.025, droop: 0.16, delay: 1.14, glaucous: true },
 ];
 
-export function createScene(eng, preset = "solo") {
+export function createScene(eng, preset = "solo", options = null) {
   const isBouquetPreset = preset === "bouquet";
-  const cBlooms = isBouquetPreset ? BQ_CARN_BLOOMS_SPEC : CARN_BLOOMS_SPEC;
-  const cBuds = isBouquetPreset ? [] : CARN_BUDS_SPEC;
-  const cLeaves = isBouquetPreset ? BQ_CARN_LEAVES_SPEC : CARN_LEAVES_SPEC;
+  const opts = options || {};
+  const sceneMeta = opts.metadata || METADATA;
+  const sceneLayoutProfile = opts.layoutProfile || LAYOUT_PROFILE;
+  const sceneHullPts = opts.hullPts || CARN_HULL_PTS;
+  const defaultTheme = opts.theme || PINK_CARN_THEME;
+  const themesByKey = opts.themesByKey || null;
+  const cBlooms = opts.bloomSpecs || (isBouquetPreset ? BQ_CARN_BLOOMS_SPEC : CARN_BLOOMS_SPEC);
+  const cBuds = opts.budSpecs || (isBouquetPreset ? [] : CARN_BUDS_SPEC);
+  const cLeaves = opts.leafSpecs || (isBouquetPreset ? BQ_CARN_LEAVES_SPEC : CARN_LEAVES_SPEC);
+  const stemFadeBase = opts.stemFadeBase !== undefined ? opts.stemFadeBase : true;
+  const mixedPollenOffset = opts.mixedPollenOffset;
   const totalStems = cBlooms.length + cBuds.length;
+
+  function resolveTheme(spec) {
+    if (themesByKey && spec && spec.colorKey && themesByKey[spec.colorKey]) {
+      return themesByKey[spec.colorKey];
+    }
+    return defaultTheme;
+  }
 
   const {
     cam,
@@ -560,6 +646,7 @@ export function createScene(eng, preset = "solo") {
   const _cAxisTmp = new Float32Array(3);
 
   // Hoisted carnation shaders
+  let _activeTheme = defaultTheme;
   let _cxA = 0, _cxB = 0, _cxC = 0;
   function shadeCalyxHoisted(w0, w1, w2) {
     const a = _cxA, b = _cxB, c = _cxC;
@@ -578,14 +665,17 @@ export function createScene(eng, preset = "solo") {
     const toothBand = smoothstep(0.74, 0.98, u);
     const light = clamp(diff * 0.78 + rib * 0.14 + toothBand * 0.16, 0.22, 1.0);
 
-    let r = lerp(COL_CALYX_DEEP[0], COL_CALYX_MID[0], light);
-    let g = lerp(COL_CALYX_DEEP[1], COL_CALYX_MID[1], light);
-    let bCol = lerp(COL_CALYX_DEEP[2], COL_CALYX_MID[2], light);
+    const cDeep = _activeTheme.calyxDeep;
+    const cMid = _activeTheme.calyxMid;
+    const cHigh = _activeTheme.calyxHigh;
+    let r = lerp(cDeep[0], cMid[0], light);
+    let g = lerp(cDeep[1], cMid[1], light);
+    let bCol = lerp(cDeep[2], cMid[2], light);
     if (light > 0.62 || toothBand > 0.15) {
       const hi = clamp((light > 0.62 ? (light - 0.62) * 2.1 : 0) + toothBand * 0.42, 0, 0.92);
-      r = lerp(r, COL_CALYX_HIGH[0], hi);
-      g = lerp(g, COL_CALYX_HIGH[1], hi);
-      bCol = lerp(bCol, COL_CALYX_HIGH[2], hi);
+      r = lerp(r, cHigh[0], hi);
+      g = lerp(g, cHigh[1], hi);
+      bCol = lerp(bCol, cHigh[2], hi);
     }
     shadeOut[0] = clamp(r, 0, 255);
     shadeOut[1] = clamp(g, 0, 255);
@@ -597,11 +687,12 @@ export function createScene(eng, preset = "solo") {
   }
 
   function shadeCarnThroatHoisted() {
-    shadeOut[0] = 196;
-    shadeOut[1] = 84;
-    shadeOut[2] = 114;
+    const tr = _activeTheme.throatRgb;
+    shadeOut[0] = tr[0];
+    shadeOut[1] = tr[1];
+    shadeOut[2] = tr[2];
     shadeOut[3] = 255;
-    shadeOut[4] = KIND_CARN_PETAL;
+    shadeOut[4] = _activeTheme.petalKind;
     shadeOut[5] = 0;
     return true;
   }
@@ -636,15 +727,19 @@ export function createScene(eng, preset = "solo") {
     const rimGraze = invNZ * invNZ;
     const backRaw = -(vnx * RIM_DIR[0] + vny * RIM_DIR[1] + vnz * RIM_DIR[2]) * 0.5 + 0.5;
     const backAlign = backRaw < 0 ? 0 : backRaw > 1 ? 1 : backRaw;
-    const sss = (kind === KIND_CARN_EDGE ? 0.60 : rimGraze * 0.68) * (0.45 + 0.55 * backAlign);
+    const isEdgeKind = kind === _activeTheme.edgeKind;
+    const sss = (isEdgeKind ? 0.60 : rimGraze * 0.68) * (0.45 + 0.55 * backAlign);
 
     const uLift = clamp((u + _cTierFrac * 0.30 - 0.06) * 1.95, 0, 1);
-    const pocketAO = 0.85 + 0.22 * uLift;
-    const minLit = _cTierFrac > 0.35 ? 0.80 : 0.75;
-    const lit = clamp((0.89 + 0.22 * keyDot) * pocketAO + _cFoldBias * 0.04, minLit, 1.15);
-    r = r * lit + 255 * sss * 0.15;
-    g = g * lit + 232 * sss * 0.12;
-    bCol = bCol * lit + 245 * sss * 0.15;
+    const pocketAO = _activeTheme.pocketAOFloor + _activeTheme.pocketAOSpan * uLift;
+    const tierMul = _activeTheme.tierAOStrength ? lerp(1 - _activeTheme.tierAOStrength, 1 + _activeTheme.tierAOStrength * 0.35, _cTierFrac) : 1;
+    const minLit = _cTierFrac > 0.35 ? _activeTheme.litMinHi : _activeTheme.litMinLo;
+    const lit = clamp(((_activeTheme.litBase + _activeTheme.litKey * keyDot) * pocketAO + _cFoldBias * 0.04) * tierMul, minLit, _activeTheme.litMax);
+    const sssRgb = _activeTheme.sssRgb;
+    const sssMix = _activeTheme.sssMix;
+    r = r * lit + sssRgb[0] * sss * sssMix;
+    g = g * lit + sssRgb[1] * sss * (sssMix * 0.84);
+    bCol = bCol * lit + sssRgb[2] * sss * sssMix;
 
     shadeOut[0] = clamp(r, 0, 255);
     shadeOut[1] = clamp(g, 0, 255);
@@ -655,7 +750,7 @@ export function createScene(eng, preset = "solo") {
     return true;
   }
 
-  function drawCarnationCalyx(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, bloomOpen, petalPeek) {
+  function drawCarnationCalyx(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, bloomOpen, petalPeek, theme = defaultTheme) {
     if (calyxGrow <= 0.04) return;
 
     const calyxH = scale * 0.36 * (0.38 + 0.62 * calyxGrow);
@@ -745,7 +840,7 @@ export function createScene(eng, preset = "solo") {
       eng.rasterizeTri(meshPX[1], meshPY[1], meshPZ[1], meshPX[3], meshPY[3], meshPZ[3], meshPX[2], meshPY[2], meshPZ[2], shadeCalyxHoisted);
     }
 
-    // Tightly furled pink petal tuft peeking out of calyx rim when swelling
+    // Tightly furled petal tuft peeking out of calyx rim when swelling
     if (petalPeek > 0.03 && bloomOpen <= 0.08) {
       const peekH = scale * (0.20 + 0.22 * petalPeek);
       const peekR = maxR * (0.64 + 0.34 * petalPeek);
@@ -755,7 +850,7 @@ export function createScene(eng, preset = "solo") {
       _cTierFrac = 0.65;
       _cDirAngle = Math.atan2(-Math.cos(p), Math.sin(p) || 0.2);
       _cFoldBias = 0.25;
-      _cTex = CARN_TEXTURES[0];
+      _cTex = theme.textures[0];
       for (let i = 0; i < 6; i++) {
         const a0 = (i / 6) * Math.PI * 2;
         const a1 = ((i + 1) / 6) * Math.PI * 2;
@@ -778,13 +873,15 @@ export function createScene(eng, preset = "solo") {
   }
 
   function drawCarnationBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, whorlBaseIdx, time) {
+    const theme = resolveTheme(spec);
+    _activeTheme = theme;
     const scale = spec.scale;
     const p = spec.pitch + windPitch;
     const y = spec.yaw + windYaw;
     const rRoll = spec.roll;
     const petalPeek = smoothstep(0.45, 0.98, calyxGrow);
 
-    drawCarnationCalyx(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, openProgress, petalPeek);
+    drawCarnationCalyx(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, openProgress, petalPeek, theme);
     if (openProgress <= 0.01) return;
 
     // Recessed warm-rose calyx throat disc
@@ -904,7 +1001,8 @@ export function createScene(eng, preset = "solo") {
         const tipMidIdx = uSegs * stride + midCol;
         const baseMidIdx = midCol;
         _cDirAngle = Math.atan2((meshPY[tipMidIdx] - meshPY[baseMidIdx]) * cellH, (meshPX[tipMidIdx] - meshPX[baseMidIdx]) * cellW);
-        _cTex = CARN_TEXTURES[(spec.seed + ti * 3 + pi) % CARN_TEXTURES.length];
+        const texPool = _activeTheme.textures;
+        _cTex = texPool[(spec.seed + ti * 3 + pi) % texPool.length];
         _cFoldBias = (hash2D(pi, ti, spec.seed + 7) - 0.5) * 2.0;
 
         for (let iu = 0; iu < uSegs; iu++) {
@@ -926,11 +1024,13 @@ export function createScene(eng, preset = "solo") {
 
   function drawCarnationBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0) {
     if (swellGrow <= 0.04) return;
+    const theme = resolveTheme(spec);
+    _activeTheme = theme;
     const p = spec.pitch + windPitch;
     const y = spec.yaw + windYaw;
     const rRoll = spec.roll + rollOffset;
     const petalPeek = smoothstep(0.28, 0.96, swellGrow);
-    drawCarnationCalyx(wx0, wy0, wz0, spec.scale, p, y, rRoll, swellGrow, 0.04, petalPeek * 0.95);
+    drawCarnationCalyx(wx0, wy0, wz0, spec.scale, p, y, rRoll, swellGrow, 0.04, petalPeek * 0.95, theme);
   }
 
   function update(info, interaction) {
@@ -1023,7 +1123,8 @@ export function createScene(eng, preset = "solo") {
         const dScreen = Math.hypot(interaction.pointerX - projOut[0], interaction.pointerY - projOut[1]);
         if (dScreen < bloomBrushR * 1.05) {
           const emitCount = 2 + Math.floor(clamp((ptrSpeed - pollenThreshSpeed) / 260, 0, 1) * 3.2);
-          eng.spawnPollenBurst(hWx, hWy, hWz, interaction.ptrVx, interaction.ptrVy, spec.scale, emitCount, 3);
+          const pOff = mixedPollenOffset !== undefined ? mixedPollenOffset : resolveTheme(spec).pollenOffset;
+          eng.spawnPollenBurst(hWx, hWy, hWz, interaction.ptrVx, interaction.ptrVy, spec.scale, emitCount, pOff);
           carnEmitCooldown[bIdx] = 0.09;
         }
       }
@@ -1118,6 +1219,8 @@ export function createScene(eng, preset = "solo") {
     const layout = eng.getLayout();
 
     for (let i = 0; i < cBlooms.length; i++) {
+      const bTheme = resolveTheme(cBlooms[i]);
+      const useGlaucous = cBlooms[i].glaucousStem !== undefined ? cBlooms[i].glaucousStem : bTheme.glaucousStem;
       eng.drawTube(
         carnStemP0[i],
         carnStemP1[i],
@@ -1128,13 +1231,15 @@ export function createScene(eng, preset = "solo") {
         0.0080,
         14,
         false,
-        true,
-        true,
+        stemFadeBase,
+        useGlaucous,
         cBlooms[i].nodeTs
       );
     }
     for (let j = 0; j < cBuds.length; j++) {
       const sIdx = cBlooms.length + j;
+      const budTheme = resolveTheme(cBuds[j]);
+      const useGlaucous = cBuds[j].glaucousStem !== undefined ? cBuds[j].glaucousStem : budTheme.glaucousStem;
       eng.drawTube(
         carnStemP0[sIdx],
         carnStemP1[sIdx],
@@ -1145,8 +1250,8 @@ export function createScene(eng, preset = "solo") {
         0.0074,
         14,
         false,
-        true,
-        true,
+        stemFadeBase,
+        useGlaucous,
         cBuds[j].nodeTs
       );
     }
@@ -1242,9 +1347,9 @@ export function createScene(eng, preset = "solo") {
   }
 
   return {
-    metadata: METADATA,
-    layoutProfile: LAYOUT_PROFILE,
-    hullPts: CARN_HULL_PTS,
+    metadata: sceneMeta,
+    layoutProfile: sceneLayoutProfile,
+    hullPts: sceneHullPts,
     update,
     render,
     resetPhysics,

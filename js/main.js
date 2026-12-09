@@ -1,10 +1,12 @@
-import { createFlora, FLOWER_MODES } from "./flora.js";
+import { createFlora, FLOWER_MODES, CARNATION_VARIANTS, isCarnationMode } from "./flora.js";
 
 const canvas = document.getElementById("garden-canvas");
 const ctx = canvas ? canvas.getContext("2d") : null;
 const dockEl = document.getElementById("switcher-dock") || document.querySelector(".switcher-dock");
 const switcherEl = document.getElementById("flower-switcher");
 const subtitleEl = document.getElementById("flower-subtitle");
+const colorDockEl = document.getElementById("color-switcher-dock");
+const colorSwitcherEl = document.getElementById("carnation-color-switcher");
 
 const state = {
   width: document.documentElement.clientWidth || window.innerWidth,
@@ -418,7 +420,7 @@ if (canvas) {
       interaction.orbitResetRequested = true;
     } else if (noMod && keyDigit >= 1 && keyDigit <= FLOWER_MODES.length) {
       event.preventDefault();
-      selectFlowerMode(FLOWER_MODES[keyDigit - 1].id);
+      selectSpecies(FLOWER_MODES[keyDigit - 1].id);
     } else if (event.code === "Space") {
       event.preventDefault();
       togglePause();
@@ -435,43 +437,93 @@ const frozenTime =
     : null;
 
 const switcherButtons = [];
+const colorButtons = [];
+let lastCarnationVariant = CARNATION_VARIANTS[0].id;
 let subtitleTimer = 0;
+let subtitleFadeTimer = 0;
 let switchTimer = 0;
 let pendingModeId = null;
 
-function showSubtitle(text) {
+function findModeSpec(modeId) {
+  return (
+    CARNATION_VARIANTS.find((v) => v.id === modeId) ||
+    FLOWER_MODES.find((m) => m.id === modeId) ||
+    FLOWER_MODES[0]
+  );
+}
+
+function showSubtitle(text, fadeDelayMs = 0) {
   if (!subtitleEl) {
     return;
   }
-  subtitleEl.textContent = text || "";
   if (subtitleTimer) {
     clearTimeout(subtitleTimer);
     subtitleTimer = 0;
   }
+  if (subtitleFadeTimer) {
+    clearTimeout(subtitleFadeTimer);
+    subtitleFadeTimer = 0;
+  }
   if (!text) {
+    subtitleEl.textContent = "";
     subtitleEl.classList.remove("is-visible");
     return;
   }
-  subtitleEl.classList.add("is-visible");
-  subtitleTimer = window.setTimeout(() => {
+
+  const reveal = () => {
+    subtitleEl.textContent = text;
+    // Force style flush when revealing after fade-out
+    void subtitleEl.offsetWidth;
+    subtitleEl.classList.add("is-visible");
+    subtitleTimer = window.setTimeout(() => {
+      subtitleEl.classList.remove("is-visible");
+      subtitleTimer = 0;
+    }, 3000);
+  };
+
+  if (fadeDelayMs > 0) {
     subtitleEl.classList.remove("is-visible");
-    subtitleTimer = 0;
-  }, 3000);
+    subtitleFadeTimer = window.setTimeout(() => {
+      subtitleFadeTimer = 0;
+      reveal();
+    }, fadeDelayMs);
+  } else {
+    reveal();
+  }
 }
 
-function syncSwitcherUI(activeId) {
+function syncSwitcherUI(activeId, { immediate = false } = {}) {
+  const inCarnations = isCarnationMode(activeId);
+  if (inCarnations) {
+    lastCarnationVariant = activeId;
+  }
+  const topActiveId = inCarnations ? "carnations" : activeId;
+
   for (let i = 0; i < switcherButtons.length; i++) {
     const btn = switcherButtons[i];
-    const isActive = btn.dataset.mode === activeId;
+    const isActive = btn.dataset.mode === topActiveId;
     btn.classList.toggle("is-active", isActive);
     btn.setAttribute("aria-pressed", isActive ? "true" : "false");
   }
-  const activeSpec = FLOWER_MODES.find((m) => m.id === activeId);
+
+  for (let i = 0; i < colorButtons.length; i++) {
+    const btn = colorButtons[i];
+    const isActive = inCarnations && btn.dataset.mode === activeId;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  }
+
+  if (colorDockEl) {
+    colorDockEl.classList.toggle("is-visible", inCarnations);
+    colorDockEl.setAttribute("aria-hidden", inCarnations ? "false" : "true");
+  }
+
+  const activeSpec = findModeSpec(activeId);
   if (activeSpec) {
     if (activeSpec.title) {
       document.title = activeSpec.title;
     }
-    showSubtitle(activeSpec.subtitle || "");
+    showSubtitle(activeSpec.subtitle || "", immediate ? 0 : 125);
   }
 }
 
@@ -482,16 +534,27 @@ function applyModeAndReplay(modeId) {
   replayGrowth();
 }
 
+function selectSpecies(modeId) {
+  if (modeId !== "carnations") {
+    selectFlowerMode(modeId);
+    return;
+  }
+
+  const current = pendingModeId || (flora.getMode ? flora.getMode() : null);
+  selectFlowerMode(isCarnationMode(current) ? current : lastCarnationVariant);
+}
+
 function selectFlowerMode(modeId) {
   const current = pendingModeId || (flora.getMode ? flora.getMode() : null);
-  syncSwitcherUI(modeId);
+  const sameMode = current === modeId;
+  syncSwitcherUI(modeId, { immediate: frozenTime !== null || sameMode });
 
   if (switchTimer) {
     clearTimeout(switchTimer);
     switchTimer = 0;
   }
 
-  if (frozenTime !== null || !canvas || current === modeId) {
+  if (frozenTime !== null || !canvas || sameMode) {
     pendingModeId = null;
     if (canvas) {
       canvas.classList.remove("is-switching");
@@ -504,9 +567,8 @@ function selectFlowerMode(modeId) {
   canvas.classList.add("is-switching");
   switchTimer = window.setTimeout(() => {
     switchTimer = 0;
-    const targetMode = pendingModeId || modeId;
     pendingModeId = null;
-    applyModeAndReplay(targetMode);
+    applyModeAndReplay(modeId);
     canvas.classList.remove("is-switching");
   }, 125);
 }
@@ -526,21 +588,14 @@ if (switcherEl) {
     "dblclick",
     "wheel",
   ];
-  const guardEls = dockEl && dockEl !== switcherEl ? [dockEl, switcherEl] : [switcherEl];
+  const guardEls = [dockEl, switcherEl, colorDockEl, colorSwitcherEl].filter(Boolean);
   for (let g = 0; g < guardEls.length; g++) {
     for (let i = 0; i < stopEvents.length; i++) {
       guardEls[g].addEventListener(stopEvents[i], stopLeak);
     }
   }
 
-  for (let i = 0; i < FLOWER_MODES.length; i++) {
-    const modeSpec = FLOWER_MODES[i];
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "flower-tab";
-    btn.dataset.mode = modeSpec.id;
-    btn.textContent = modeSpec.label;
-    btn.setAttribute("aria-pressed", "false");
+  function wirePillButton(btn, onSelect) {
     btn.addEventListener("pointerdown", (event) => {
       event.stopPropagation();
       clearBrushPointer();
@@ -555,20 +610,48 @@ if (switcherEl) {
       if (event.detail > 0) {
         btn.blur();
       }
-      selectFlowerMode(modeSpec.id);
+      onSelect();
     });
+  }
+
+  for (let i = 0; i < FLOWER_MODES.length; i++) {
+    const modeSpec = FLOWER_MODES[i];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "flower-tab";
+    btn.dataset.mode = modeSpec.id;
+    btn.textContent = modeSpec.label;
+    btn.setAttribute("aria-pressed", "false");
+    wirePillButton(btn, () => selectSpecies(modeSpec.id));
     switcherEl.appendChild(btn);
     switcherButtons.push(btn);
   }
 
+  if (colorSwitcherEl) {
+    for (let i = 0; i < CARNATION_VARIANTS.length; i++) {
+      const variant = CARNATION_VARIANTS[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "flower-tab flower-tab--color";
+      btn.dataset.mode = variant.id;
+      btn.dataset.accent = variant.accent;
+      btn.textContent = variant.buttonLabel;
+      btn.setAttribute("aria-pressed", "false");
+      wirePillButton(btn, () => selectFlowerMode(variant.id));
+      colorSwitcherEl.appendChild(btn);
+      colorButtons.push(btn);
+    }
+  }
+
+  const allValidModes = [...FLOWER_MODES, ...CARNATION_VARIANTS];
   const initialMode =
-    modeParam && FLOWER_MODES.some((m) => m.id === modeParam)
+    modeParam && allValidModes.some((m) => m.id === modeParam)
       ? modeParam
       : FLOWER_MODES[0].id;
   if (flora.setMode) {
     flora.setMode(initialMode);
   }
-  syncSwitcherUI(flora.getMode ? flora.getMode() : initialMode);
+  syncSwitcherUI(flora.getMode ? flora.getMode() : initialMode, { immediate: true });
 }
 
 let lastTimestamp = 0;

@@ -13,6 +13,21 @@ import {
   createScene as createCarnationsScene,
 } from "./flowers/carnations.js";
 import {
+  METADATA as CARN_RED_META,
+  LAYOUT_PROFILE as CARN_RED_LAYOUT,
+  createScene as createRedCarnationsScene,
+} from "./flowers/carnations-red.js";
+import {
+  METADATA as CARN_WHITE_META,
+  LAYOUT_PROFILE as CARN_WHITE_LAYOUT,
+  createScene as createWhiteCarnationsScene,
+} from "./flowers/carnations-white.js";
+import {
+  METADATA as CARN_BOUQUET_META,
+  LAYOUT_PROFILE as CARN_BOUQUET_LAYOUT,
+  createScene as createMixedCarnationsScene,
+} from "./flowers/carnations-bouquet.js";
+import {
   METADATA as BOUQUET_META,
   LAYOUT_PROFILE as BOUQUET_LAYOUT,
   createScene as createBouquetScene,
@@ -30,12 +45,28 @@ export const FLOWER_REGISTRY = [
   { ...BOUQUET_META, layoutProfile: BOUQUET_LAYOUT, createScene: createBouquetScene },
 ];
 
+export const CARNATION_VARIANTS = [
+  { ...CARN_META, buttonLabel: "[ pink ]", accent: "pink", layoutProfile: CARN_LAYOUT, createScene: createCarnationsScene },
+  { ...CARN_RED_META, buttonLabel: "[ red ]", accent: "red", layoutProfile: CARN_RED_LAYOUT, createScene: createRedCarnationsScene },
+  { ...CARN_WHITE_META, buttonLabel: "[ white ]", accent: "white", layoutProfile: CARN_WHITE_LAYOUT, createScene: createWhiteCarnationsScene },
+  { ...CARN_BOUQUET_META, buttonLabel: "[ all ]", accent: "all", layoutProfile: CARN_BOUQUET_LAYOUT, createScene: createMixedCarnationsScene },
+];
+
+export function isCarnationMode(modeId) {
+  return CARNATION_VARIANTS.some((v) => v.id === modeId);
+}
+
 export const FLOWER_MODES = FLOWER_REGISTRY.map(({ id, label, subtitle, title }) => ({
   id,
   label,
   subtitle,
   title,
 }));
+
+export const ALL_FLOWER_MODES = [
+  ...FLOWER_REGISTRY,
+  ...CARNATION_VARIANTS.filter((v) => v.id !== CARN_META.id),
+];
 
 let activeFloraInstance = null;
 
@@ -59,7 +90,7 @@ export function getOrbit() {
 
 export function createFlora(initialWidth = 1440, initialHeight = 900) {
   const eng = createFloraEngine(initialWidth, initialHeight);
-  const registryById = new Map(FLOWER_REGISTRY.map((entry) => [entry.id, entry]));
+  const registryById = new Map(ALL_FLOWER_MODES.map((entry) => [entry.id, entry]));
   const sceneCache = new Map();
 
   let activeMode = FLOWER_REGISTRY[0].id;

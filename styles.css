@@ -155,6 +155,91 @@ body {
     inset 0 0 8px rgba(255, 253, 247, 0.08);
 }
 
+/* --- Centered Bottom Carnation Color Switcher Pill --- */
+.color-switcher-dock {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  max-width: calc(100vw - 24px);
+  opacity: 0;
+  transform: translate(-50%, 10px);
+  pointer-events: none;
+  transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.color-switcher-dock.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  pointer-events: auto;
+}
+
+.color-switcher-dock:not(.is-visible) .flower-tab {
+  pointer-events: none;
+}
+
+.flower-switcher--color {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(5, 5, 7, 0.72);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.58),
+    inset 0 0 12px rgba(255, 253, 247, 0.03);
+}
+
+.flower-tab--color {
+  min-height: 36px;
+  padding: 6px 13px;
+  font-size: 0.76rem;
+}
+
+.flower-tab--color.is-active[data-accent="pink"] {
+  color: #fff5f8;
+  border-color: rgba(253, 164, 175, 0.78);
+  background: rgba(253, 164, 175, 0.18);
+  text-shadow: 0 0 10px rgba(253, 164, 175, 0.56);
+  box-shadow: 0 0 16px rgba(253, 164, 175, 0.34),
+    0 0 6px rgba(255, 240, 245, 0.16),
+    inset 0 0 8px rgba(253, 164, 175, 0.10);
+}
+
+.flower-tab--color.is-active[data-accent="red"] {
+  color: #fff5f5;
+  border-color: rgba(248, 113, 113, 0.80);
+  background: rgba(220, 38, 38, 0.22);
+  text-shadow: 0 0 10px rgba(248, 113, 113, 0.62);
+  box-shadow: 0 0 16px rgba(248, 113, 113, 0.36),
+    0 0 6px rgba(254, 202, 202, 0.16),
+    inset 0 0 8px rgba(248, 113, 113, 0.12);
+}
+
+.flower-tab--color.is-active[data-accent="white"] {
+  color: #ffffff;
+  border-color: rgba(248, 250, 252, 0.80);
+  background: rgba(248, 250, 252, 0.16);
+  text-shadow: 0 0 10px rgba(248, 250, 252, 0.60);
+  box-shadow: 0 0 16px rgba(248, 250, 252, 0.30),
+    0 0 6px rgba(255, 255, 255, 0.18),
+    inset 0 0 8px rgba(248, 250, 252, 0.10);
+}
+
+.flower-tab--color.is-active[data-accent="all"] {
+  color: #fffaf8;
+  border-color: rgba(254, 215, 226, 0.80);
+  background: linear-gradient(
+    135deg,
+    rgba(253, 164, 175, 0.20),
+    rgba(248, 113, 113, 0.14),
+    rgba(248, 250, 252, 0.20)
+  );
+  text-shadow: 0 0 10px rgba(255, 238, 244, 0.58);
+  box-shadow: 0 0 16px rgba(253, 164, 175, 0.28),
+    0 0 10px rgba(248, 250, 252, 0.22),
+    inset 0 0 8px rgba(255, 253, 247, 0.10);
+}
+
 /* --- Top-Right Corner HUD --- */
 .hud-corner {
   position: fixed;
@@ -694,6 +779,10 @@ body {
 
 /* --- Responsive Adjustments --- */
 @media (max-width: 720px) {
+  .color-switcher-dock {
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  }
+
   .cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 11px;
@@ -731,6 +820,17 @@ body {
     margin-top: 6px;
     font-size: 0.62rem;
     letter-spacing: 0.08em;
+  }
+
+  .color-switcher-dock {
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100vw - 16px);
+  }
+
+  .flower-tab--color {
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 0.68rem;
   }
 
   .hud-corner {

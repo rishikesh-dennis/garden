@@ -29,6 +29,10 @@ export const KIND_CARN_EDGE = 11;
 export const KIND_CALYX = 12;
 export const KIND_ROSE_PETAL = 13;
 export const KIND_ROSE_EDGE = 14;
+export const KIND_CARN_RED_PETAL = 15;
+export const KIND_CARN_RED_EDGE = 16;
+export const KIND_CARN_WHITE_PETAL = 17;
+export const KIND_CARN_WHITE_EDGE = 18;
 
 // Endian-safe Uint32 packed #050507 background pixel
 const BG_U32 = (() => {
@@ -438,7 +442,13 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
   let pollenRandIdx = 1;
   let activePollenCount = 0;
   const POLLEN_GLYPHS = ["*", "·", ".", "+"];
-  const POLLEN_COLORS = ["#fbbf24", "#f59e0b", "#fef3c7", "#ffd6e0", "#ffb7c5", "#fff5f8"];
+  const POLLEN_COLORS = [
+    "#fbbf24", "#f59e0b", "#fef3c7", // Lily gold (0..2)
+    "#ffd6e0", "#ffb7c5", "#fff5f8", // Pink carnation dust (3..5)
+    "#f87171", "#ef4444", "#fca5a5", // Crimson red carnation dust (6..8)
+    "#f8fafc", "#e2e8f0", "#ffffff", // Ivory white carnation dust (9..11)
+    "#fda4af", "#f87171", "#f8fafc", // Mixed carnation bouquet dust (12..14)
+  ];
 
   function spawnPollenBurst(bx, by, bz, ptrVx, ptrVy, bloomScale, count, paletteOffset = 0) {
     const pushVx = clamp((ptrVx || 0) * 0.00024, -0.22, 0.22);
@@ -1090,7 +1100,10 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
         const idx = row + px;
         if (aBuf[idx] === 0) continue;
         const kd = kindBuf[idx];
-        const isCarn = kd === KIND_CARN_PETAL || kd === KIND_CARN_EDGE;
+        const isCarnPink = kd === KIND_CARN_PETAL || kd === KIND_CARN_EDGE;
+        const isCarnRed = kd === KIND_CARN_RED_PETAL || kd === KIND_CARN_RED_EDGE;
+        const isCarnWhite = kd === KIND_CARN_WHITE_PETAL || kd === KIND_CARN_WHITE_EDGE;
+        const isCarn = isCarnPink || isCarnRed || isCarnWhite;
         const isRose = kd === KIND_ROSE_PETAL || kd === KIND_ROSE_EDGE;
         if (kd !== KIND_PETAL && kd !== KIND_MIDRIB && kd !== KIND_BUD && !isCarn && !isRose && kd !== KIND_CALYX) {
           continue;
@@ -1130,6 +1143,14 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
               rBuf[idx] = Math.max(176, (rBuf[idx] * 0.74) | 0);
               gBuf[idx] = Math.max(78, (gBuf[idx] * 0.54) | 0);
               bBuf[idx] = Math.max(108, (bBuf[idx] * 0.65) | 0);
+            } else if (isCarnRed) {
+              rBuf[idx] = Math.max(106, (rBuf[idx] * 0.66) | 0);
+              gBuf[idx] = Math.max(18, (gBuf[idx] * 0.42) | 0);
+              bBuf[idx] = Math.max(20, (bBuf[idx] * 0.42) | 0);
+            } else if (isCarnWhite) {
+              rBuf[idx] = Math.max(154, (rBuf[idx] * 0.74) | 0);
+              gBuf[idx] = Math.max(166, (gBuf[idx] * 0.78) | 0);
+              bBuf[idx] = Math.max(186, (bBuf[idx] * 0.84) | 0);
             } else if (isCarn) {
               rBuf[idx] = Math.max(132, (rBuf[idx] * 0.72) | 0);
               gBuf[idx] = Math.max(48, (gBuf[idx] * 0.48) | 0);
@@ -1144,9 +1165,15 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
           const d2H = Math.abs(zBuf[nIdx0] + zBuf[nIdx1] - 2 * zHere);
           const d2V = Math.abs(zBuf[nIdx2] + zBuf[nIdx3] - 2 * zHere);
           if (d2H > 0.015 || d2V > 0.015) {
-            rBuf[idx] = (rBuf[idx] * 0.74) | 0;
-            gBuf[idx] = (gBuf[idx] * 0.62) | 0;
-            bBuf[idx] = (bBuf[idx] * 0.68) | 0;
+            if (isCarnWhite) {
+              rBuf[idx] = (rBuf[idx] * 0.80) | 0;
+              gBuf[idx] = (gBuf[idx] * 0.83) | 0;
+              bBuf[idx] = (bBuf[idx] * 0.88) | 0;
+            } else {
+              rBuf[idx] = (rBuf[idx] * 0.74) | 0;
+              gBuf[idx] = (gBuf[idx] * 0.62) | 0;
+              bBuf[idx] = (bBuf[idx] * 0.68) | 0;
+            }
           }
         }
 
@@ -1452,7 +1479,9 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
         const chroma = (maxC - minC) / 255;
         if (lum > 0.38 || chroma > 0.42) {
           const edgeX = gx === gx0 || gx === gx1 ? 0.35 : 1.0;
-          const weight = clamp(lum * 0.90 + chroma * 0.42, 0, 1) * edgeY * edgeX;
+          const k00 = kindBuf[i00];
+          const whiteScale = k00 === KIND_CARN_WHITE_PETAL ? 0.76 : 1.0;
+          const weight = clamp(lum * 0.90 + chroma * 0.42, 0, 1) * edgeY * edgeX * whiteScale;
           brightData[bp] = (r * weight) | 0;
           brightData[bp + 1] = (g * weight) | 0;
           brightData[bp + 2] = (b * weight) | 0;
@@ -1558,7 +1587,7 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
 
           if ((kd === KIND_BUD || kd === KIND_CALYX) && isSilhouette) {
             gi = aL === 0 ? CH_LPAR : aR === 0 ? CH_RPAR : CH_TILDE;
-          } else if (kd === KIND_CARN_EDGE) {
+          } else if (kd === KIND_CARN_EDGE || kd === KIND_CARN_RED_EDGE || kd === KIND_CARN_WHITE_EDGE) {
             const hashE = (row * 7 + col * 13) % 4;
             gi = isSilhouette ? (hashE === 0 ? CH_TILDE : hashE === 1 ? CH_STAR : hashE === 2 ? CH_SLASH : CH_BSLASH) : (hashE % 2 === 0 ? CH_STAR : CH_TILDE);
           } else if (kd === KIND_ROSE_EDGE) {
