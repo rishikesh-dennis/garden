@@ -28,8 +28,8 @@ import {
 export const METADATA = {
   id: "roses",
   label: "[ roses ]",
-  subtitle: "Rosa — Pastel Hybrid Tea",
-  title: "Garden Gift — Pastel Hybrid Tea Roses",
+  subtitle: "Rosa — Pastel Pink",
+  title: "Garden Gift — Pastel Pink Roses",
 };
 
 export const LAYOUT_PROFILE = {
@@ -62,10 +62,41 @@ const COL_ROSE_LEAF_HIGH = [82, 214, 124];
 const ROSE_U = 96;
 const ROSE_V = 128;
 
-export function createRosePetalTextureLUT(seed) {
+const PINK_ROSE_PALETTE = {
+  stops: [
+    [212, 66, 104],
+    [236, 98, 138],
+    [252, 146, 178],
+    [255, 184, 208],
+    [255, 224, 236],
+  ],
+  lipRgb: [255, 234, 242],
+  lipMix: 0.88,
+  crestRgb: [255, 247, 251],
+  crestMix: 0.96,
+  veinWeight: 0.28,
+  grooveRgb: null,
+  grooveMix: 0,
+  warmCore: null,
+  petalKind: KIND_ROSE_PETAL,
+  edgeKind: KIND_ROSE_EDGE,
+};
+
+export function createRosePetalTextureLUT(seed, palette = PINK_ROSE_PALETTE) {
   const tex = new Uint8Array(ROSE_U * ROSE_V * 4);
   const veinFreq = 11 + (seed % 4);
   const broadFreq = 4 + (seed % 3);
+  const stops = palette.stops || PINK_ROSE_PALETTE.stops;
+  const lipRgb = palette.lipRgb || PINK_ROSE_PALETTE.lipRgb;
+  const lipMix = palette.lipMix ?? 0.88;
+  const crestRgb = palette.crestRgb || PINK_ROSE_PALETTE.crestRgb;
+  const crestMix = palette.crestMix ?? 0.96;
+  const veinWeight = palette.veinWeight ?? 0.28;
+  const grooveRgb = palette.grooveRgb || null;
+  const grooveMix = palette.grooveMix ?? 0;
+  const warmCore = palette.warmCore || null;
+  const baseKind = palette.petalKind ?? KIND_ROSE_PETAL;
+  const edgeKind = palette.edgeKind ?? KIND_ROSE_EDGE;
 
   for (let iu = 0; iu < ROSE_U; iu++) {
     const u = (iu + 0.5) / ROSE_U;
@@ -94,45 +125,57 @@ export function createRosePetalTextureLUT(seed) {
       const broadFold = 0.5 + 0.5 * Math.cos(fanV * Math.PI * broadFreq + seed * 1.4);
       const veinDelta = (fineVein - 0.5) * 0.09 + (broadFold - 0.5) * 0.08;
 
-      // True Hybrid Tea Pastel Baby-Pink on pitch-black canvas (high pink chroma so shells glow soft rose-pink rather than grey-white):
-      // Warm coral-rose crevice base -> saturated pastel baby-pink shell -> luminous frosted blush-ivory lip
-      const uTone = clamp(u + veinDelta * 0.28, 0, 1);
+      const uTone = clamp(u + veinDelta * veinWeight, 0, 1);
       let r, g, b;
       if (uTone < 0.24) {
         const t = uTone / 0.24;
-        r = lerp(212, 236, t);
-        g = lerp(66, 98, t);
-        b = lerp(104, 138, t);
+        r = lerp(stops[0][0], stops[1][0], t);
+        g = lerp(stops[0][1], stops[1][1], t);
+        b = lerp(stops[0][2], stops[1][2], t);
       } else if (uTone < 0.56) {
         const t = (uTone - 0.24) / 0.32;
-        r = lerp(236, 252, t);
-        g = lerp(98, 146, t);
-        b = lerp(138, 178, t);
+        r = lerp(stops[1][0], stops[2][0], t);
+        g = lerp(stops[1][1], stops[2][1], t);
+        b = lerp(stops[1][2], stops[2][2], t);
       } else if (uTone < 0.86) {
         const t = (uTone - 0.56) / 0.30;
-        r = lerp(252, 255, t);
-        g = lerp(146, 184, t);
-        b = lerp(178, 208, t);
+        r = lerp(stops[2][0], stops[3][0], t);
+        g = lerp(stops[2][1], stops[3][1], t);
+        b = lerp(stops[2][2], stops[3][2], t);
       } else {
         const t = smoothstep(0.86, 0.99, uTone);
-        r = lerp(255, 255, t);
-        g = lerp(184, 224, t);
-        b = lerp(208, 236, t);
+        r = lerp(stops[3][0], stops[4][0], t);
+        g = lerp(stops[3][1], stops[4][1], t);
+        b = lerp(stops[3][2], stops[4][2], t);
       }
 
-      // Crisp frosted blush-ivory highlight tracing EVERY concentric spiral lip
-      let kind = KIND_ROSE_PETAL;
+      if (warmCore && u < warmCore.reachU) {
+        const wt = (1 - smoothstep(0.04, warmCore.reachU, u)) * warmCore.strength * (0.58 + 0.42 * (1 - absV));
+        r = lerp(r, warmCore.rgb[0], wt);
+        g = lerp(g, warmCore.rgb[1], wt);
+        b = lerp(b, warmCore.rgb[2], wt);
+      }
+
+      if (grooveRgb && grooveMix > 0 && dEdge >= 0.068 && dEdge < 0.165) {
+        const gt = Math.sin(clamp((dEdge - 0.068) / 0.097, 0, 1) * Math.PI) * grooveMix;
+        r = lerp(r, grooveRgb[0], gt);
+        g = lerp(g, grooveRgb[1], gt);
+        b = lerp(b, grooveRgb[2], gt);
+      }
+
+      // Crisp highlight tracing EVERY concentric spiral lip
+      let kind = baseKind;
       if (dEdge < 0.092) {
         const lipT = smoothstep(0.092, 0.022, dEdge);
         const crestT = smoothstep(0.048, 0.0, dEdge);
-        r = lerp(r, 255, lipT * 0.88);
-        g = lerp(g, 234, lipT * 0.88);
-        b = lerp(b, 242, lipT * 0.88);
+        r = lerp(r, lipRgb[0], lipT * lipMix);
+        g = lerp(g, lipRgb[1], lipT * lipMix);
+        b = lerp(b, lipRgb[2], lipT * lipMix);
         if (crestT > 0.02) {
-          r = lerp(r, 255, crestT * 0.96);
-          g = lerp(g, 247, crestT * 0.96);
-          b = lerp(b, 251, crestT * 0.96);
-          kind = KIND_ROSE_EDGE;
+          r = lerp(r, crestRgb[0], crestT * crestMix);
+          g = lerp(g, crestRgb[1], crestT * crestMix);
+          b = lerp(b, crestRgb[2], crestT * crestMix);
+          kind = edgeKind;
         }
       }
 
@@ -148,6 +191,12 @@ export function createRosePetalTextureLUT(seed) {
     }
   }
   return tex;
+}
+
+export function buildRosePetalTextures(palette = PINK_ROSE_PALETTE) {
+  return Array.from({ length: 8 }, (_, i) =>
+    createRosePetalTextureLUT(131 + i * 31, palette)
+  );
 }
 
 const LEAF_U = 72;
@@ -227,10 +276,31 @@ export function createRoseLeafletLUT(seed = 17) {
   return tex;
 }
 
-const ROSE_TEXTURES = Array.from({ length: 8 }, (_, i) =>
-  createRosePetalTextureLUT(131 + i * 31)
-);
+const ROSE_TEXTURES = buildRosePetalTextures(PINK_ROSE_PALETTE);
 const LEAFLET_TEXTURE = createRoseLeafletLUT(29);
+
+export const PINK_ROSE_THEME = {
+  textures: ROSE_TEXTURES,
+  petalKind: KIND_ROSE_PETAL,
+  edgeKind: KIND_ROSE_EDGE,
+  heartRgb: [206, 82, 114],
+  coreBounceRgb: [225, 82, 122],
+  coreBounceMix: 0.10,
+  sssRgb: [255, 238, 246],
+  sssMix: 0.16,
+  cupAOLo: 0.86,
+  cupAOHi: 1.04,
+  litBase: 0.91,
+  litKey: 0.18,
+  litMin: 0.78,
+  litMax: 1.14,
+  calyxDeep: COL_CALYX_DEEP,
+  calyxMid: COL_CALYX_MID,
+  calyxHigh: COL_CALYX_HIGH,
+  sepalTipRgb: [178, 134, 128],
+  glaucousStem: false,
+  pollenOffset: 3,
+};
 
 // 7 Open Pastel-Pink Hybrid Tea Roses in a balanced, sculpted domed cluster
 export const ROSE_BLOOMS_SPEC = [
@@ -446,11 +516,25 @@ export const ROSE_LEAVES_SPEC = [
   { stemIndex: 9, t: 0.44, side: -1, yaw: -0.18, slopeY: 0.36, len: 0.115, leaflets: 3, droop: 0.11, delay: 1.28 },
 ];
 
-export function createScene(eng) {
-  const rBlooms = ROSE_BLOOMS_SPEC;
-  const rBuds = ROSE_BUDS_SPEC;
-  const rLeaves = ROSE_LEAVES_SPEC;
+export function createScene(eng, options = null) {
+  const opts = options || {};
+  const sceneMeta = opts.metadata || METADATA;
+  const sceneLayoutProfile = opts.layoutProfile || LAYOUT_PROFILE;
+  const sceneHullPts = opts.hullPts || ROSE_HULL_PTS;
+  const defaultTheme = opts.theme || PINK_ROSE_THEME;
+  const themesByKey = opts.themesByKey || null;
+  const rBlooms = opts.bloomSpecs || ROSE_BLOOMS_SPEC;
+  const rBuds = opts.budSpecs !== undefined ? opts.budSpecs : ROSE_BUDS_SPEC;
+  const rLeaves = opts.leafSpecs || ROSE_LEAVES_SPEC;
+  const mixedPollenOffset = opts.mixedPollenOffset;
   const totalStems = rBlooms.length + rBuds.length;
+
+  function resolveTheme(spec) {
+    if (themesByKey && spec && spec.colorKey && themesByKey[spec.colorKey]) {
+      return themesByKey[spec.colorKey];
+    }
+    return defaultTheme;
+  }
 
   const {
     cam,
@@ -499,6 +583,7 @@ export function createScene(eng) {
   const _leafW1 = new Float32Array(3);
 
   // Hoisted Rose Shaders
+  let _activeTheme = defaultTheme;
   let _rxA = 0, _rxB = 0, _rxC = 0, _rxIsSep = false;
   function shadeRoseCalyxHoisted(w0, w1, w2) {
     const a = _rxA, b = _rxB, c = _rxC;
@@ -517,21 +602,24 @@ export function createScene(eng) {
     const tipWarm = _rxIsSep ? smoothstep(0.68, 1.0, u) * 0.20 : 0;
     const light = clamp(diff * 0.80 + midEdge + tipWarm, 0.24, 1.0);
 
-    let r = lerp(COL_CALYX_DEEP[0], COL_CALYX_MID[0], light);
-    let g = lerp(COL_CALYX_DEEP[1], COL_CALYX_MID[1], light);
-    let bCol = lerp(COL_CALYX_DEEP[2], COL_CALYX_MID[2], light);
+    const cDeep = _activeTheme.calyxDeep;
+    const cMid = _activeTheme.calyxMid;
+    const cHigh = _activeTheme.calyxHigh;
+    let r = lerp(cDeep[0], cMid[0], light);
+    let g = lerp(cDeep[1], cMid[1], light);
+    let bCol = lerp(cDeep[2], cMid[2], light);
     if (light > 0.58) {
       const hi = clamp((light - 0.58) * 1.9, 0, 0.92);
-      r = lerp(r, COL_CALYX_HIGH[0], hi);
-      g = lerp(g, COL_CALYX_HIGH[1], hi);
-      bCol = lerp(bCol, COL_CALYX_HIGH[2], hi);
+      r = lerp(r, cHigh[0], hi);
+      g = lerp(g, cHigh[1], hi);
+      bCol = lerp(bCol, cHigh[2], hi);
     }
     if (_rxIsSep && u > 0.72) {
-      // Subtle warm russet-blush tint on sharp sepal whisker tips
+      const tipRgb = _activeTheme.sepalTipRgb;
       const st = smoothstep(0.72, 1.0, u) * 0.26;
-      r = lerp(r, 178, st);
-      g = lerp(g, 134, st);
-      bCol = lerp(bCol, 128, st);
+      r = lerp(r, tipRgb[0], st);
+      g = lerp(g, tipRgb[1], st);
+      bCol = lerp(bCol, tipRgb[2], st);
     }
     shadeOut[0] = clamp(r, 0, 255);
     shadeOut[1] = clamp(g, 0, 255);
@@ -553,11 +641,12 @@ export function createScene(eng) {
   }
 
   function shadeRoseHeartHoisted() {
-    shadeOut[0] = 206;
-    shadeOut[1] = 82;
-    shadeOut[2] = 114;
+    const hr = _activeTheme.heartRgb;
+    shadeOut[0] = hr[0];
+    shadeOut[1] = hr[1];
+    shadeOut[2] = hr[2];
     shadeOut[3] = 255;
-    shadeOut[4] = KIND_ROSE_PETAL;
+    shadeOut[4] = _activeTheme.petalKind;
     shadeOut[5] = 0;
     return true;
   }
@@ -625,17 +714,19 @@ export function createScene(eng) {
     const rimGraze = invNZ * invNZ;
     const backRaw = -(vnx * RIM_DIR[0] + vny * RIM_DIR[1] + vnz * RIM_DIR[2]) * 0.5 + 0.5;
     const backAlign = backRaw < 0 ? 0 : backRaw > 1 ? 1 : backRaw;
-    const sss = (kind === KIND_ROSE_EDGE ? 0.55 : rimGraze * 0.58) * (0.45 + 0.55 * backAlign);
+    const isEdgeKind = kind === _activeTheme.edgeKind;
+    const sss = (isEdgeKind ? 0.55 : rimGraze * 0.58) * (0.45 + 0.55 * backAlign);
 
-    // Preserve rich coral inner pocket contrast while keeping outer baby-pink luminous
-    const cupDepthAO = lerp(0.86, 1.04, clamp(u * 1.12 + _rpTierFrac * 0.24, 0, 1));
-    const lit = clamp((0.91 + 0.18 * keyDot) * cupDepthAO, 0.78, 1.14);
+    const cupDepthAO = lerp(_activeTheme.cupAOLo, _activeTheme.cupAOHi, clamp(u * 1.12 + _rpTierFrac * 0.24, 0, 1));
+    const lit = clamp((_activeTheme.litBase + _activeTheme.litKey * keyDot) * cupDepthAO, _activeTheme.litMin, _activeTheme.litMax);
 
-    // Subtle warm rose-coral pocket bounce ONLY inside deep center vortex (not washing out creases)
-    const deepCore = (1 - _rpTierFrac) * clamp(1 - u * 1.6, 0, 1) * 0.10;
-    r = r * lit + 225 * deepCore + 255 * sss * 0.16;
-    g = g * lit + 82 * deepCore + 238 * sss * 0.13;
-    bCol = bCol * lit + 122 * deepCore + 246 * sss * 0.16;
+    const deepCore = (1 - _rpTierFrac) * clamp(1 - u * 1.6, 0, 1) * _activeTheme.coreBounceMix;
+    const cb = _activeTheme.coreBounceRgb;
+    const sssRgb = _activeTheme.sssRgb;
+    const sssMix = _activeTheme.sssMix;
+    r = r * lit + cb[0] * deepCore + sssRgb[0] * sss * sssMix;
+    g = g * lit + cb[1] * deepCore + sssRgb[1] * sss * (sssMix * 0.82);
+    bCol = bCol * lit + cb[2] * deepCore + sssRgb[2] * sss * sssMix;
 
     shadeOut[0] = clamp(r, 0, 255);
     shadeOut[1] = clamp(g, 0, 255);
@@ -855,6 +946,8 @@ export function createScene(eng) {
   }
 
   function drawRoseBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, whorlBaseIdx, time) {
+    _activeTheme = resolveTheme(spec);
+    const texPool = _activeTheme.textures;
     const scale = spec.scale;
     const p = spec.pitch + windPitch;
     const y = spec.yaw + windYaw;
@@ -950,7 +1043,7 @@ export function createScene(eng) {
 
       const uSegs = outerFrac >= 0.52 && scale >= 0.142 ? 5 : 4;
       const vSegs = outerFrac >= 0.52 && scale >= 0.142 ? 6 : 5;
-      const texLut = ROSE_TEXTURES[(spec.seed + pi) % ROSE_TEXTURES.length];
+      const texLut = texPool[(spec.seed + pi) % texPool.length];
 
       drawRosePetalMesh(
         wx0, wy0, wz0, p, y, rRoll, scale, spec, outerFrac, outerFrac,
@@ -963,6 +1056,8 @@ export function createScene(eng) {
 
   function drawRoseBud(wx0, wy0, wz0, bud, swellGrow, windPitch, windYaw, rollOffset) {
     if (swellGrow <= 0.04) return;
+    _activeTheme = resolveTheme(bud);
+    const texPool = _activeTheme.textures;
     const scale = bud.scale;
     const p = bud.pitch + windPitch;
     const y = bud.yaw + windYaw;
@@ -985,7 +1080,7 @@ export function createScene(eng) {
       const yBelly = scale * (bud.isTightShoot ? 0.68 : lerp(0.82, 0.68, f)) * hGrow;
       const rRim = scale * (bud.isTightShoot ? 0.028 : lerp(0.036, 0.18 + openFrac * 0.28, f)) * (0.65 + 0.35 * hGrow);
       const yRim = scale * (bud.isTightShoot ? 0.98 : lerp(1.18, 0.96, f)) * hGrow;
-      const texLut = ROSE_TEXTURES[(bud.seed + pi) % ROSE_TEXTURES.length];
+      const texLut = texPool[(bud.seed + pi) % texPool.length];
 
       drawRosePetalMesh(
         wx0, wy0, wz0, p, y, rRoll, scale, bud, f * 0.42, f * 0.55,
@@ -1251,8 +1346,8 @@ export function createScene(eng) {
         const dScreen = Math.hypot(interaction.pointerX - projOut[0], interaction.pointerY - projOut[1]);
         if (dScreen < bloomBrushR * 1.05) {
           const emitCount = 2 + Math.floor(clamp((ptrSpeed - pollenThreshSpeed) / 260, 0, 1) * 3.2);
-          // Pastel-pink & blush-ivory petal-dust motes (paletteOffset 3)
-          eng.spawnPollenBurst(hWx, hWy, hWz, interaction.ptrVx, interaction.ptrVy, spec.scale, emitCount, 3);
+          const pOff = mixedPollenOffset !== undefined ? mixedPollenOffset : resolveTheme(spec).pollenOffset;
+          eng.spawnPollenBurst(hWx, hWy, hWz, interaction.ptrVx, interaction.ptrVy, spec.scale, emitCount, pOff);
           roseEmitCooldown[bIdx] = 0.09;
         }
       }
@@ -1364,14 +1459,18 @@ export function createScene(eng) {
 
     // 1. Woody-green curved rose stems & prickles/thorns
     for (let i = 0; i < rBlooms.length; i++) {
-      eng.drawTube(roseStemP0[i], roseStemP1[i], roseStemP2[i], roseStemP3[i], roseStemGrow[i], 0.0112, 0.0086, 14, false, true, false);
+      const bTheme = resolveTheme(rBlooms[i]);
+      const useGlaucous = rBlooms[i].glaucousStem !== undefined ? rBlooms[i].glaucousStem : bTheme.glaucousStem;
+      eng.drawTube(roseStemP0[i], roseStemP1[i], roseStemP2[i], roseStemP3[i], roseStemGrow[i], 0.0112, 0.0086, 14, false, true, useGlaucous);
       drawStemThorns(roseStemP0[i], roseStemP1[i], roseStemP2[i], roseStemP3[i], roseStemGrow[i], rBlooms[i].thorns, rBlooms[i].windPhase);
     }
     for (let j = 0; j < rBuds.length; j++) {
       const sIdx = rBlooms.length + j;
+      const budTheme = resolveTheme(rBuds[j]);
+      const useGlaucous = rBuds[j].glaucousStem !== undefined ? rBuds[j].glaucousStem : budTheme.glaucousStem;
       const rB = rBuds[j].isTightShoot ? 0.0072 : 0.0098;
       const rT = rBuds[j].isTightShoot ? 0.0056 : 0.0078;
-      eng.drawTube(roseStemP0[sIdx], roseStemP1[sIdx], roseStemP2[sIdx], roseStemP3[sIdx], roseStemGrow[sIdx], rB, rT, 14, false, true, false);
+      eng.drawTube(roseStemP0[sIdx], roseStemP1[sIdx], roseStemP2[sIdx], roseStemP3[sIdx], roseStemGrow[sIdx], rB, rT, 14, false, true, useGlaucous);
       drawStemThorns(roseStemP0[sIdx], roseStemP1[sIdx], roseStemP2[sIdx], roseStemP3[sIdx], roseStemGrow[sIdx], rBuds[j].thorns, rBuds[j].windPhase);
     }
 
@@ -1469,9 +1568,9 @@ export function createScene(eng) {
   }
 
   return {
-    metadata: METADATA,
-    layoutProfile: LAYOUT_PROFILE,
-    hullPts: ROSE_HULL_PTS,
+    metadata: sceneMeta,
+    layoutProfile: sceneLayoutProfile,
+    hullPts: sceneHullPts,
     update,
     render,
     resetPhysics,

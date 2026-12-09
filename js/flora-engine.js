@@ -33,6 +33,10 @@ export const KIND_CARN_RED_PETAL = 15;
 export const KIND_CARN_RED_EDGE = 16;
 export const KIND_CARN_WHITE_PETAL = 17;
 export const KIND_CARN_WHITE_EDGE = 18;
+export const KIND_ROSE_RED_PETAL = 19;
+export const KIND_ROSE_RED_EDGE = 20;
+export const KIND_ROSE_WHITE_PETAL = 21;
+export const KIND_ROSE_WHITE_EDGE = 22;
 
 // Endian-safe Uint32 packed #050507 background pixel
 const BG_U32 = (() => {
@@ -1104,7 +1108,10 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
         const isCarnRed = kd === KIND_CARN_RED_PETAL || kd === KIND_CARN_RED_EDGE;
         const isCarnWhite = kd === KIND_CARN_WHITE_PETAL || kd === KIND_CARN_WHITE_EDGE;
         const isCarn = isCarnPink || isCarnRed || isCarnWhite;
-        const isRose = kd === KIND_ROSE_PETAL || kd === KIND_ROSE_EDGE;
+        const isRosePink = kd === KIND_ROSE_PETAL || kd === KIND_ROSE_EDGE;
+        const isRoseRed = kd === KIND_ROSE_RED_PETAL || kd === KIND_ROSE_RED_EDGE;
+        const isRoseWhite = kd === KIND_ROSE_WHITE_PETAL || kd === KIND_ROSE_WHITE_EDGE;
+        const isRose = isRosePink || isRoseRed || isRoseWhite;
         if (kd !== KIND_PETAL && kd !== KIND_MIDRIB && kd !== KIND_BUD && !isCarn && !isRose && kd !== KIND_CALYX) {
           continue;
         }
@@ -1138,7 +1145,17 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
           const d2H = a0 !== 0 && a1 !== 0 ? Math.abs(zBuf[nIdx0] + zBuf[nIdx1] - 2 * zHere) : 0;
           const d2V = a2 !== 0 && a3 !== 0 ? Math.abs(zBuf[nIdx2] + zBuf[nIdx3] - 2 * zHere) : 0;
           if (dFront > (isRose ? 0.030 : isCarn ? 0.036 : 0.068) || d2H > (isRose ? 0.016 : 0.014) || d2V > (isRose ? 0.016 : 0.014)) {
-            if (isRose) {
+            if (isRoseRed) {
+              // Deep velvet crimson-burgundy crease shadow tucked behind overlapping spiral petals
+              rBuf[idx] = Math.max(92, (rBuf[idx] * 0.60) | 0);
+              gBuf[idx] = Math.max(14, (gBuf[idx] * 0.36) | 0);
+              bBuf[idx] = Math.max(22, (bBuf[idx] * 0.42) | 0);
+            } else if (isRoseWhite) {
+              // Cool pearl-slate spiral crease shadow preserving crisp white tier separation
+              rBuf[idx] = Math.max(158, (rBuf[idx] * 0.77) | 0);
+              gBuf[idx] = Math.max(168, (gBuf[idx] * 0.81) | 0);
+              bBuf[idx] = Math.max(188, (bBuf[idx] * 0.86) | 0);
+            } else if (isRose) {
               // Soft velvety coral-rose crease shadow tucked cleanly behind overlapping spiral petals
               rBuf[idx] = Math.max(176, (rBuf[idx] * 0.74) | 0);
               gBuf[idx] = Math.max(78, (gBuf[idx] * 0.54) | 0);
@@ -1169,6 +1186,10 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
               rBuf[idx] = (rBuf[idx] * 0.80) | 0;
               gBuf[idx] = (gBuf[idx] * 0.83) | 0;
               bBuf[idx] = (bBuf[idx] * 0.88) | 0;
+            } else if (isRoseWhite) {
+              rBuf[idx] = (rBuf[idx] * 0.90) | 0;
+              gBuf[idx] = (gBuf[idx] * 0.92) | 0;
+              bBuf[idx] = (bBuf[idx] * 0.95) | 0;
             } else {
               rBuf[idx] = (rBuf[idx] * 0.74) | 0;
               gBuf[idx] = (gBuf[idx] * 0.62) | 0;
@@ -1480,7 +1501,8 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
         if (lum > 0.38 || chroma > 0.42) {
           const edgeX = gx === gx0 || gx === gx1 ? 0.35 : 1.0;
           const k00 = kindBuf[i00];
-          const whiteScale = k00 === KIND_CARN_WHITE_PETAL ? 0.76 : 1.0;
+          const whiteScale =
+            k00 === KIND_CARN_WHITE_PETAL ? 0.76 : k00 === KIND_ROSE_WHITE_PETAL ? 0.85 : 1.0;
           const weight = clamp(lum * 0.90 + chroma * 0.42, 0, 1) * edgeY * edgeX * whiteScale;
           brightData[bp] = (r * weight) | 0;
           brightData[bp + 1] = (g * weight) | 0;
@@ -1590,7 +1612,7 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
           } else if (kd === KIND_CARN_EDGE || kd === KIND_CARN_RED_EDGE || kd === KIND_CARN_WHITE_EDGE) {
             const hashE = (row * 7 + col * 13) % 4;
             gi = isSilhouette ? (hashE === 0 ? CH_TILDE : hashE === 1 ? CH_STAR : hashE === 2 ? CH_SLASH : CH_BSLASH) : (hashE % 2 === 0 ? CH_STAR : CH_TILDE);
-          } else if (kd === KIND_ROSE_EDGE) {
+          } else if (kd === KIND_ROSE_EDGE || kd === KIND_ROSE_RED_EDGE || kd === KIND_ROSE_WHITE_EDGE) {
             const lL = aL ? (rBuf[idx - 1] * 77 + gBuf[idx - 1] * 150 + bBuf[idx - 1] * 29) >> 8 : 0;
             const lR = aR ? (rBuf[idx + 1] * 77 + gBuf[idx + 1] * 150 + bBuf[idx + 1] * 29) >> 8 : 0;
             const lU = aU ? (rBuf[idx - bufW] * 77 + gBuf[idx - bufW] * 150 + bBuf[idx - bufW] * 29) >> 8 : 0;

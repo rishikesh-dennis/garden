@@ -37,6 +37,21 @@ import {
   LAYOUT_PROFILE as ROSE_LAYOUT,
   createScene as createRosesScene,
 } from "./flowers/roses.js";
+import {
+  METADATA as ROSE_RED_META,
+  LAYOUT_PROFILE as ROSE_RED_LAYOUT,
+  createScene as createRedRosesScene,
+} from "./flowers/roses-red.js";
+import {
+  METADATA as ROSE_WHITE_META,
+  LAYOUT_PROFILE as ROSE_WHITE_LAYOUT,
+  createScene as createWhiteRosesScene,
+} from "./flowers/roses-white.js";
+import {
+  METADATA as ROSE_BOUQUET_META,
+  LAYOUT_PROFILE as ROSE_BOUQUET_LAYOUT,
+  createScene as createMixedRosesScene,
+} from "./flowers/roses-bouquet.js";
 
 export const FLOWER_REGISTRY = [
   { ...LILY_META, layoutProfile: LILY_LAYOUT, createScene: createLiliesScene },
@@ -56,6 +71,17 @@ export function isCarnationMode(modeId) {
   return CARNATION_VARIANTS.some((v) => v.id === modeId);
 }
 
+export const ROSE_VARIANTS = [
+  { ...ROSE_META, buttonLabel: "[ pink ]", accent: "pink", layoutProfile: ROSE_LAYOUT, createScene: createRosesScene },
+  { ...ROSE_RED_META, buttonLabel: "[ red ]", accent: "red", layoutProfile: ROSE_RED_LAYOUT, createScene: createRedRosesScene },
+  { ...ROSE_WHITE_META, buttonLabel: "[ white ]", accent: "white", layoutProfile: ROSE_WHITE_LAYOUT, createScene: createWhiteRosesScene },
+  { ...ROSE_BOUQUET_META, buttonLabel: "[ all ]", accent: "all", layoutProfile: ROSE_BOUQUET_LAYOUT, createScene: createMixedRosesScene },
+];
+
+export function isRoseMode(modeId) {
+  return ROSE_VARIANTS.some((v) => v.id === modeId);
+}
+
 export const FLOWER_MODES = FLOWER_REGISTRY.map(({ id, label, subtitle, title }) => ({
   id,
   label,
@@ -66,6 +92,7 @@ export const FLOWER_MODES = FLOWER_REGISTRY.map(({ id, label, subtitle, title })
 export const ALL_FLOWER_MODES = [
   ...FLOWER_REGISTRY,
   ...CARNATION_VARIANTS.filter((v) => v.id !== CARN_META.id),
+  ...ROSE_VARIANTS.filter((v) => v.id !== ROSE_META.id),
 ];
 
 let activeFloraInstance = null;

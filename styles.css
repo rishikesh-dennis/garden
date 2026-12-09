@@ -778,6 +778,10 @@ body {
 }
 
 /* --- Responsive Adjustments --- */
+.flower-switcher--color .flower-tab[hidden] {
+  display: none;
+}
+
 @media (max-width: 720px) {
   .color-switcher-dock {
     bottom: calc(22px + env(safe-area-inset-bottom, 0px));
