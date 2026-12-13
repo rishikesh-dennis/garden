@@ -180,30 +180,66 @@ body {
   pointer-events: none;
 }
 
+#flower-clue-overlay,
+.flower-passkey-slip {
+  --clue-bottom: 88px;
+}
+
+#flower-clue-overlay {
+  position: fixed;
+  inset: 0 0 var(--clue-bottom);
+  z-index: 29;
+  pointer-events: none;
+}
+
+.flower-clue-spark,
+.flower-clue-petal {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  font: bold 14px/1 Consolas, monospace;
+  text-shadow: 0 0 5px currentColor;
+}
+
+.flower-clue-petal {
+  left: 50%;
+  bottom: 8px;
+  width: 32px;
+  height: 32px;
+  margin-left: -16px;
+  font-size: 26px;
+  color: #fff5f8;
+  text-shadow: 0 0 4px #fef08a, 0 0 11px #fda4af, 0 0 24px #f43f5e;
+}
+
 .flower-passkey-slip {
   position: fixed;
   left: 50%;
-  bottom: 86px;
+  bottom: var(--clue-bottom);
   z-index: 32;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
   width: max-content;
   max-width: calc(100vw - 28px);
   padding: 4px 8px 4px 14px;
   transform: translateX(-50%);
-  border: 1px solid rgb(253 164 175 / 45%);
+  border: 1px solid rgba(253, 164, 175, 0.35);
   border-radius: 12px;
-  background: #10090f;
+  background: rgba(5, 5, 7, 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   color: #ffe4e6;
   box-shadow: 0 0 18px rgb(253 164 175 / 18%), 0 6px 18px #0008;
   font: 0.76rem/1.45 "JetBrains Mono", Consolas, monospace;
+  animation: petal-slip-unfold 420ms cubic-bezier(.22, 1, .36, 1) both;
 }
 
 .flower-passkey-slip[hidden] { display: none; }
-.flower-passkey-slip strong { color: #fef08a; white-space: nowrap; }
+.flower-passkey-message { text-wrap: balance; }
+.flower-passkey-slip strong { color: #fef08a; white-space: nowrap; user-select: text; -webkit-user-select: text; }
 .flower-passkey-slip button {
-  flex: none;
   min-width: 36px;
   min-height: 38px;
   color: #fda4af;
@@ -211,23 +247,26 @@ body {
   border: 0;
   border-radius: 6px;
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
+.flower-passkey-slip .flower-passkey-copy { min-width: 12ch; }
 .flower-passkey-slip button:is(:hover, :focus-visible) { background: #30202a; color: #fff5f8; }
-.flower-passkey-slip.is-falling { animation: petal-slip-fall 720ms ease-out both; }
-@keyframes petal-slip-fall {
-  0% { opacity: 0; transform: translate(-50%, -65px) rotate(-6deg); }
-  55% { opacity: 1; transform: translate(-50%, -15px) rotate(2deg); }
-  100% { opacity: 1; transform: translateX(-50%) rotate(0); }
+@keyframes petal-slip-unfold {
+  from { opacity: .45; clip-path: inset(24% 47% round 18px); transform: translate(-50%, -4px); }
+  to { opacity: 1; clip-path: inset(-32px round 12px); transform: translateX(-50%); }
 }
 
 @media (max-width: 720px) {
-  .flower-passkey-slip { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+  #flower-clue-overlay,
+  .flower-passkey-slip { --clue-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .flower-passkey-slip { gap: 3px; padding: 6px 5px 6px 10px; font-size: .72rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flower-passkey-slip.is-falling { animation: none; }
+  .flower-passkey-slip { animation: none; }
 }
 
 .flower-switcher--color {

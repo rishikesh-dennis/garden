@@ -44,6 +44,7 @@
   </head>
   <body>
     <canvas id="garden-canvas"></canvas>
+    <div id="flower-clue-overlay" aria-hidden="true"></div>
     <div id="switcher-dock" class="switcher-dock">
       <nav id="flower-switcher" class="flower-switcher" aria-label="Flower selector"></nav>
       <p id="flower-subtitle" class="flower-subtitle" aria-live="polite"></p>
@@ -53,7 +54,8 @@
     </div>
     <aside id="flower-passkey-slip" class="flower-passkey-slip" hidden>
       <p class="flower-passkey-message" role="status"></p>
-      <button type="button" aria-label="Dismiss the petal clue">[ × ]</button>
+      <button type="button" class="flower-passkey-copy" aria-live="polite">[ copy ]</button>
+      <button type="button" class="flower-passkey-dismiss" aria-label="Dismiss the petal clue">[ × ]</button>
     </aside>
     <a class="heart-return" href="index.html?t=23.0" aria-label="Back to the heart">[ ← heart ]</a>
     <script type="module" src="js/main.js"></script>

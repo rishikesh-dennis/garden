@@ -54,12 +54,24 @@ export const KEEPSAKES_DATA = [
   },
 ];
 
-// Keys are lowercase and trimmed. Each entry names the destination of one unlock.
+// Use a lowercase key. A "route" opens a URL, a "secret" opens a note here in the locket.
 export const PASSKEYS_DATA = {
   us4ever: {
     type: "route",
     url: "memories.html?key=us4ever",
     label: "our memories",
+  },
+  always: {
+    type: "secret",
+    title: "secret letter · always",
+    date: "tucked inside the crimson rose",
+    body: "you found the second chamber.\n\n(replace this placeholder with your real secret letter in js/home-heart.js anytime.)",
+  },
+  stargazer: {
+    type: "secret",
+    title: "secret promise · stargazer",
+    date: "hidden beneath the lilies",
+    body: "no matter the distance between vellore and mangalore, every bloom leads back to you.\n\n(customize this note in js/home-heart.js anytime.)",
   },
 };
 
@@ -2247,6 +2259,12 @@ function makeLocketPortal(canvas, notes, onOutside) {
       .heart-locket-portal [hidden] { display: none; }
       .heart-locket-portal :is(button, textarea):focus-visible { outline: 1px dashed var(--accent); outline-offset: 2px; }
       .heart-locket-portal.is-inner-chamber { width: min(356px, calc(100% - 46px)); }
+      .heart-locket-portal.is-secret-card h2 { font-size: clamp(18px, 4.5vw, 21px); text-wrap: balance; }
+      .heart-locket-portal .locket-secret-actions:not([hidden]) {
+        display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px;
+        border-top: 1px solid #342731; padding-top: 5px;
+      }
+      .heart-locket-portal .locket-secret-actions button { padding-inline: 5px; }
       .heart-locket-portal .locket-passkey input {
         display: block; box-sizing: border-box; width: 100%; min-height: 43px; margin: 0 auto 6px; padding: 6px 12px;
         background: #100d12; border: 1px solid #63404f; border-radius: 6px;
@@ -2280,6 +2298,10 @@ function makeLocketPortal(canvas, notes, onOutside) {
         <button type="button" data-turn="next">[ next → ]</button>
       </nav>
       <button type="button" class="locket-back" autofocus>[ ← back to heart ]</button>
+      <div class="locket-secret-actions" hidden>
+        <button type="button" class="locket-secret-back">[ ← inner chamber ]</button>
+        <button type="button" class="locket-secret-close">[ close ]</button>
+      </div>
       <form class="locket-passkey" hidden>
         <input type="text" aria-label="Passkey" aria-describedby="locket-passkey-feedback" placeholder="••••••••"
           autocomplete="off" autocapitalize="none" spellcheck="false" />
@@ -2307,6 +2329,8 @@ function makeLocketPortal(canvas, notes, onOutside) {
   const prev = pages.querySelector('[data-turn="prev"]');
   const next = pages.querySelector('[data-turn="next"]');
   const back = dialog.querySelector(".locket-back");
+  const secretActions = dialog.querySelector(".locket-secret-actions");
+  const secretBack = secretActions.querySelector(".locket-secret-back");
   const form = dialog.querySelector(".locket-passkey");
   const passkeyInput = form.querySelector("input");
   const feedback = form.querySelector(".locket-feedback");
@@ -2314,6 +2338,41 @@ function makeLocketPortal(canvas, notes, onOutside) {
   let item = null, closeTimer = 0;
   let cards = [], cardIndex = 0;
   let shake = null, unlockTimer = 0, routeFade = null, canvasFade = null;
+
+  function showChamber(entry = null) {
+    const reading = entry !== null;
+    dialog.classList.toggle("is-inner-chamber", !reading);
+    dialog.classList.toggle("is-secret-card", reading);
+    heading.textContent = reading ? entry.title : item.title;
+    dialog.setAttribute("aria-label", heading.textContent);
+    tag.textContent = reading ? entry.date : item.subtitle;
+    tag.hidden = false;
+    form.hidden = reading;
+    secretActions.hidden = note.parentElement.hidden = !reading;
+    if (reading) {
+      note.hidden = true;
+      copy.hidden = false;
+      copy.textContent = entry.body;
+      copy.scrollTop = 0;
+    } else {
+      form.reset();
+      passkeyInput.readOnly = unlock.disabled = false;
+      passkeyInput.removeAttribute("aria-invalid");
+      feedback.classList.remove("is-opening");
+      feedback.textContent = "";
+      feedback.removeAttribute("aria-label");
+    }
+    if (!dialog.open) {
+      dialog.showModal();
+    } else if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // Keep the plate opaque as the contents change from keyhole to letter and back.
+      dialog.querySelector(".locket-paper").animate([
+        { opacity: 0, transform: "translateY(5px)" },
+        { opacity: 1, transform: "translateY(0)" },
+      ], { duration: 210, easing: "ease-out" });
+    }
+    (reading ? secretBack : passkeyInput).focus({ preventScroll: true });
+  }
 
   function cancelUnlock() {
     clearTimeout(unlockTimer);
@@ -2331,7 +2390,7 @@ function makeLocketPortal(canvas, notes, onOutside) {
     const key = passkeyInput.value.trim().toLowerCase();
     const entry = Object.hasOwn(PASSKEYS_DATA, key) ? PASSKEYS_DATA[key] : null;
     const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (entry?.type !== "route") {
+    if (entry?.type !== "route" && entry?.type !== "secret") {
       feedback.textContent = "nothing stirs for that word...";
       passkeyInput.setAttribute("aria-invalid", "true");
       passkeyInput.focus();
@@ -2356,6 +2415,10 @@ function makeLocketPortal(canvas, notes, onOutside) {
     passkeyInput.removeAttribute("aria-invalid");
     passkeyInput.readOnly = true;
     unlock.disabled = true;
+    if (entry.type === "secret") {
+      showChamber(entry);
+      return;
+    }
     feedback.classList.add("is-opening");
     feedback.textContent = "opening...";
     feedback.setAttribute("aria-label", `opening ${entry.label}`);
@@ -2402,6 +2465,10 @@ function makeLocketPortal(canvas, notes, onOutside) {
     closeTimer = window.setTimeout(finishClose, matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 150);
   }
   back.addEventListener("click", close);
+  secretBack.addEventListener("click", () => {
+    if (!closeTimer) showChamber();
+  });
+  secretActions.querySelector(".locket-secret-close").addEventListener("click", close);
   form.addEventListener("submit", submitPasskey);
   form.querySelector(".locket-passkey-back").addEventListener("click", close);
   passkeyInput.addEventListener("keydown", e => {
@@ -2433,26 +2500,17 @@ function makeLocketPortal(canvas, notes, onOutside) {
       if (dialog.open) return;
       item = compartment;
       const inner = item.id === INNER_CHAMBER.id;
-      dialog.classList.toggle("is-inner-chamber", inner);
-      form.hidden = !inner;
-      emblem.hidden = note.parentElement.hidden = back.hidden = inner;
+      emblem.hidden = back.hidden = inner;
       dialog.style.setProperty("--accent", item.accentColor);
-      dialog.setAttribute("aria-label", item.title);
       if (inner) {
-        heading.textContent = item.title;
-        tag.textContent = item.subtitle;
-        tag.hidden = false;
         pages.hidden = true;
-        form.reset();
-        passkeyInput.readOnly = unlock.disabled = false;
-        passkeyInput.removeAttribute("aria-invalid");
-        feedback.classList.remove("is-opening");
-        feedback.textContent = "";
-        feedback.removeAttribute("aria-label");
-        dialog.showModal();
-        passkeyInput.focus();
+        showChamber();
         return;
       }
+      dialog.classList.remove("is-inner-chamber", "is-secret-card");
+      dialog.setAttribute("aria-label", item.title);
+      form.hidden = secretActions.hidden = true;
+      note.parentElement.hidden = false;
       cards = COMPARTMENT_CARDS.get(item.id) ?? [];
       cardIndex = 0;
       const hasCards = cards.length > 0;
@@ -2599,7 +2657,8 @@ function createLocket(canvas, config, notes, paintShell) {
   window.addEventListener("keydown", e => {
     if (e.code !== "KeyL" || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
     const editing = e.target.closest?.("textarea, input, [contenteditable=true]");
-    if (editing && !(portal?.id() === INNER_CHAMBER.id && e.key === "L")) return;
+    // Let the L in ALWAYS reach the passkey input, including with Caps Lock on.
+    if (editing && !(portal?.id() === INNER_CHAMBER.id && !editing.value && e.key === "L")) return;
     e.preventDefault();
     toggle();
   }, options);

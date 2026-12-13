@@ -7,11 +7,20 @@ import {
   isRoseMode,
 } from "./flora.js";
 
-// Add another exact flower mode and its clue here to hide more passkeys.
+// Add a clue under its exact variant ID, then add the matching destination to
+// PASSKEYS_DATA in home-heart.js. Other colors never inherit a species' clue.
 const FLOWER_PASSKEY_SECRETS = {
   carnations: {
     passkey: "us4ever",
     message: "a pink petal settles with a whisper",
+  },
+  "roses-red": {
+    passkey: "always",
+    message: "a crimson petal drifts down with a secret",
+  },
+  lilies: {
+    passkey: "stargazer",
+    message: "starlight pollen spells a hidden word",
   },
 };
 const DISCOVERED_PASSKEYS_STORAGE = "garden_discovered_passkeys";
@@ -23,8 +32,10 @@ const switcherEl = document.getElementById("flower-switcher");
 const subtitleEl = document.getElementById("flower-subtitle");
 const colorDockEl = document.getElementById("color-switcher-dock");
 const colorSwitcherEl = document.getElementById("carnation-color-switcher");
+const clueOverlay = document.getElementById("flower-clue-overlay");
 const clueSlip = document.getElementById("flower-passkey-slip");
-const clueMessage = clueSlip?.querySelector(".flower-passkey-message");
+const clueMessage = clueSlip.querySelector(".flower-passkey-message");
+const copyButton = clueSlip.querySelector(".flower-passkey-copy");
 
 const state = {
   width: document.documentElement.clientWidth || window.innerWidth,
@@ -57,97 +68,175 @@ const interaction = {
 
 const flora = createFlora(state.width, state.height);
 
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const sparkColors = ["#fef08a", "#fda4af", "#fff5f8"];
 let shakeCharge = 0;
-let clueSparks = [];
-const dismissedClues = new Set();
-const discoveredPasskeys = new Set();
-try {
-  const stored = JSON.parse(localStorage.getItem(DISCOVERED_PASSKEYS_STORAGE));
-  if (Array.isArray(stored)) stored.forEach(key => discoveredPasskeys.add(key));
-} catch {
-  // The clue remains usable when local storage is unavailable.
-}
-
-function showFlowerClue(secret, falling = false) {
-  if (!clueSlip || !clueMessage || dismissedClues.has(secret.passkey)) return;
-  const key = document.createElement("strong");
-  key.textContent = `passkey: ${secret.passkey}`;
-  clueMessage.replaceChildren(`✿ ${secret.message} — `, key);
-  clueSlip.dataset.passkey = secret.passkey;
-  clueSlip.classList.toggle("is-falling", falling);
-  clueSlip.hidden = false;
-}
-
-clueSlip?.querySelector("button")?.addEventListener("click", () => {
-  dismissedClues.add(clueSlip.dataset.passkey);
-  clueSlip.hidden = true;
-});
+let stroke = null;
+let copyTimer = 0;
 
 function resetFlowerClue() {
   shakeCharge = 0;
-  clueSparks = [];
-  if (clueSlip) {
-    clueSlip.classList.remove("is-falling");
-    clueSlip.hidden = true;
-  }
+  stroke = null;
+  clearTimeout(copyTimer);
+  for (const animation of clueOverlay.getAnimations({ subtree: true })) animation.cancel();
+  clueOverlay.replaceChildren();
+  clueSlip.hidden = true;
+  copyButton.textContent = "[ copy ]";
 }
 
-function chargeFlowerClue(x, y, vx, vy, dt) {
-  const secret = FLOWER_PASSKEY_SECRETS[flora.getMode()];
-  if (!secret || pendingModeId || state.paused || interaction.isOrbitDragging ||
-      discoveredPasskeys.has(secret.passkey) || Math.hypot(vx, vy) < 55) return;
-
-  const blooms = flora.getBloomAnchors().filter(bloom => bloom.kind !== "bud");
-  if (!blooms.length) return;
-  let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
-  for (const { screenX, screenY, scale } of blooms) {
-    const reach = Math.max(42, scale * 1.55);
-    left = Math.min(left, screenX - reach);
-    right = Math.max(right, screenX + reach);
-    top = Math.min(top, screenY - reach);
-    bottom = Math.max(bottom, screenY + reach);
-  }
-  if (x < left || x > right || y < top || y > bottom) return;
-
-  shakeCharge = Math.min(1, shakeCharge + Math.min(dt, 0.075) / 3.45);
-  if (shakeCharge < 1) return;
-
-  discoveredPasskeys.add(secret.passkey);
+function rememberDiscovery(passkey) {
   try {
-    localStorage.setItem(DISCOVERED_PASSKEYS_STORAGE, JSON.stringify([...discoveredPasskeys]));
+    const stored = JSON.parse(localStorage.getItem(DISCOVERED_PASSKEYS_STORAGE));
+    const keys = new Set(Array.isArray(stored) ? stored : []);
+    keys.add(passkey);
+    localStorage.setItem(DISCOVERED_PASSKEYS_STORAGE, JSON.stringify([...keys]));
   } catch {
-    // Access to the open page is enough to read the clue.
+    // Storage can be disabled while the flower and its clue are still usable.
   }
-  showFlowerClue(secret, true);
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  clueSparks = Array.from({ length: 42 }, (_, i) => {
-    const bloom = blooms[i % blooms.length];
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 30 + Math.random() * 105;
-    return {
-      x: bloom.screenX, y: bloom.screenY, age: 0, life: .65 + Math.random() * .6,
-      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 45,
-      color: i % 3 ? "#fef08a" : "#fda4af", glyph: "✧·+*"[i % 4],
-    };
-  });
 }
 
-function paintClueSparks(dt) {
-  if (!clueSparks.length) return;
-  ctx.save();
-  ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
-  ctx.globalCompositeOperation = "screen";
-  ctx.font = "bold 13px Consolas, monospace";
-  for (const spark of clueSparks) {
-    spark.age += dt;
-    if (spark.age >= spark.life) continue;
-    ctx.globalAlpha = .85 * (1 - spark.age / spark.life);
-    ctx.fillStyle = spark.color;
-    ctx.fillText(spark.glyph, spark.x + spark.vx * spark.age,
-      spark.y + spark.vy * spark.age + 45 * spark.age ** 2);
+async function copyPasskey() {
+  const key = clueMessage.querySelector("span");
+  if (!key || clueSlip.hidden) return;
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(key.textContent);
+    copied = true;
+  } catch {
+    // Select only the word so manual copying also works if both clipboard APIs are blocked.
+    if (!key.isConnected || clueSlip.hidden) return;
+    const selection = window.getSelection();
+    selection.selectAllChildren(key);
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    if (copied) selection.removeAllRanges();
   }
-  ctx.restore();
-  clueSparks = clueSparks.filter(spark => spark.age < spark.life);
+  if (!key.isConnected || clueSlip.hidden) return;
+  clearTimeout(copyTimer);
+  copyButton.textContent = copied ? "[ copied ✓ ]" : "[ selected ]";
+  copyTimer = window.setTimeout(() => { copyButton.textContent = "[ copy ]"; }, 1600);
+}
+
+copyButton.addEventListener("click", copyPasskey);
+clueSlip.querySelector(".flower-passkey-dismiss").addEventListener("click", resetFlowerClue);
+
+function bloomOrigin(x, y) {
+  let distance = Infinity;
+  let nearest = null;
+  for (const bloom of flora.getBloomAnchors()) {
+    if (bloom.kind === "bud") continue;
+    const d = Math.hypot(bloom.screenX - x, bloom.screenY - y);
+    if (d < distance) {
+      distance = d;
+      nearest = bloom;
+    }
+  }
+  // A quick shake can start while the stems are still growing.
+  return nearest ? { x: nearest.screenX, y: nearest.screenY } : { x, y };
+}
+
+function emitClueSparks(origin, count, burst = false) {
+  if (reducedMotion.matches) return;
+  for (let i = 0; i < count; i++) {
+    const spark = document.createElement("span");
+    const angle = Math.random() * Math.PI * 2;
+    const spread = burst ? 40 + Math.random() * 75 : 12 + Math.random() * 36;
+    const dx = Math.cos(angle) * spread;
+    const dy = burst ? Math.sin(angle) * spread - 24 : 10 + Math.random() * 18;
+    spark.className = "flower-clue-spark";
+    spark.textContent = "*·+✿"[i % 4];
+    spark.style.color = sparkColors[i % sparkColors.length];
+    spark.style.left = `${origin.x + (burst ? 0 : dx)}px`;
+    spark.style.top = `${origin.y}px`;
+    clueOverlay.append(spark);
+    const drift = spark.animate([
+      { opacity: 0, transform: "translate(-50%, -50%) scale(.45)" },
+      { opacity: 1, transform: `translate(${dx * .45}px, ${dy * .6}px)`, offset: .24 },
+      { opacity: 0, transform: `translate(${dx}px, ${dy + 108}px) scale(.65)` },
+    ], { duration: 740 + Math.random() * 510, easing: "ease-out" });
+    drift.onfinish = () => spark.remove();
+  }
+}
+
+function unfoldClue(secret) {
+  const label = document.createElement("strong");
+  const word = document.createElement("span");
+  word.textContent = secret.passkey;
+  label.append("passkey: ", word);
+  clueMessage.replaceChildren(`✿ ${secret.message} — `, label);
+  clueSlip.dataset.passkey = secret.passkey;
+  clueSlip.hidden = false;
+}
+
+function dropFlowerClue(secret, origin) {
+  rememberDiscovery(secret.passkey);
+  if (reducedMotion.matches) {
+    unfoldClue(secret);
+    return;
+  }
+  emitClueSparks(origin, 28, true);
+  const petal = document.createElement("span");
+  petal.className = "flower-clue-petal";
+  petal.textContent = "✿";
+  clueOverlay.append(petal);
+
+  // The resting position shares the slip's safe-area inset. Taper the sway to zero at both ends.
+  const dock = petal.getBoundingClientRect();
+  const startX = origin.x - (dock.left + dock.width / 2);
+  const startY = origin.y - (dock.top + dock.height / 2);
+  const duration = 1.9;
+  const path = Array.from({ length: 61 }, (_, i) => {
+    const p = i / 60;
+    const t = p * duration;
+    const remaining = 1 - p * p * (3 - 2 * p);
+    const flutter = Math.sin(Math.PI * p);
+    const amplitude = Math.min(76, state.width * .14) * flutter;
+    const sway = Math.sin(t * 3.4) * amplitude;
+    const angle = Math.cos(t * 3.4) * 42 * flutter;
+    return { transform: `translate(${startX * remaining + sway}px, ${startY * remaining}px) rotate(${angle}deg)` };
+  });
+  const fall = petal.animate(path, { duration: duration * 1000, fill: "both" });
+  fall.onfinish = () => {
+    if (!petal.isConnected) return;
+    petal.remove();
+    unfoldClue(secret);
+  };
+}
+
+function chargeFlowerClue(x, y, now) {
+  const secret = FLOWER_PASSKEY_SECRETS[flora.getMode()];
+  if (!secret || pendingModeId || state.paused || interaction.isOrbitDragging || shakeCharge === 1) return;
+  if (x < state.width * .225 || x > state.width * .775 || y < state.height * .2 || y > state.height * .72) return;
+
+  // Measure from the last horizontal extreme. A circle also reverses at each side.
+  if (!stroke || now - stroke.time > 260) {
+    stroke = { x, time: now, direction: 0 };
+    return;
+  }
+  const dx = x - stroke.x;
+  const direction = Math.sign(dx);
+  if (direction && direction === stroke.direction) {
+    stroke.x = x;
+    stroke.time = now;
+    return;
+  }
+  const travel = Math.abs(dx);
+  if (travel < Math.min(22, Math.max(12, state.width * .03))) return;
+  const speed = travel / Math.max(1, now - stroke.time);
+  const reversing = direction === -stroke.direction && speed >= .11;
+  stroke = { x, time: now, direction: speed >= .11 ? direction : 0 };
+  if (!reversing) return;
+
+  const before = shakeCharge;
+  shakeCharge = Math.min(1, shakeCharge + Math.min(.12, .085 + speed * .03));
+  const origin = bloomOrigin(x, y);
+  if (shakeCharge === 1) dropFlowerClue(secret, origin);
+  else if (before < .85 && shakeCharge >= .85) emitClueSparks(origin, 12);
+  else if (before < .55 && shakeCharge >= .55) emitClueSparks(origin, 8);
+  else if (before < .25 && shakeCharge >= .25) emitClueSparks(origin, 4);
 }
 
 function resizeCanvas() {
@@ -203,7 +292,7 @@ function updatePointer(clientX, clientY, isTouchInput = false) {
     interaction.ptrVx = interaction.ptrVx * 0.45 + instVx * 0.55;
     interaction.ptrVy = interaction.ptrVy * 0.45 + instVy * 0.55;
     interaction.pointerSpeed = Math.hypot(interaction.ptrVx, interaction.ptrVy);
-    chargeFlowerClue(pos.x, pos.y, instVx, instVy, dt);
+    chargeFlowerClue(pos.x, pos.y, now);
   } else {
     interaction.ptrVx = 0;
     interaction.ptrVy = 0;
@@ -230,6 +319,7 @@ function emitWindRipple(x, y) {
 }
 
 function clearBrushPointer() {
+  stroke = null;
   interaction.pointerActive = false;
   interaction.isTouch = false;
   interaction.ptrVx = 0;
@@ -668,8 +758,6 @@ function applyModeAndReplay(modeId) {
     flora.setMode(modeId);
   }
   replayGrowth();
-  const secret = FLOWER_PASSKEY_SECRETS[modeId];
-  if (secret && discoveredPasskeys.has(secret.passkey) && clueSlip?.hidden) showFlowerClue(secret);
 }
 
 function selectSpecies(modeId) {
@@ -731,7 +819,7 @@ if (switcherEl) {
     "dblclick",
     "wheel",
   ];
-  const guardEls = [dockEl, switcherEl, colorDockEl, colorSwitcherEl].filter(Boolean);
+  const guardEls = [dockEl, switcherEl, colorDockEl, colorSwitcherEl, clueSlip].filter(Boolean);
   for (let g = 0; g < guardEls.length; g++) {
     for (let i = 0; i < stopEvents.length; i++) {
       guardEls[g].addEventListener(stopEvents[i], stopLeak);
@@ -739,6 +827,7 @@ if (switcherEl) {
   }
 
   function wirePillButton(btn, onSelect) {
+    let tapStart = null;
     btn.addEventListener("pointerdown", (event) => {
       event.stopPropagation();
       clearBrushPointer();
@@ -746,7 +835,19 @@ if (switcherEl) {
     btn.addEventListener("touchstart", (event) => {
       event.stopPropagation();
       clearBrushPointer();
+      tapStart = shakeCharge > 0 && event.touches.length === 1 ? event.touches[0] : null;
     });
+    // Immediately after a shake, a browser can suppress the tap's compatibility click.
+    // Commit a short tap through the same handler once, leaving drags and multitouch alone.
+    btn.addEventListener("touchend", (event) => {
+      const start = tapStart;
+      tapStart = null;
+      if (!start || !event.cancelable || event.touches.length) return;
+      const end = event.changedTouches[0];
+      if (start.identifier !== end.identifier || Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) > 10) return;
+      event.preventDefault();
+      btn.click();
+    }, { passive: false });
     btn.addEventListener("click", (event) => {
       event.stopPropagation();
       clearBrushPointer();
@@ -800,8 +901,6 @@ if (switcherEl) {
     flora.setMode(initialMode);
   }
   syncSwitcherUI(flora.getMode ? flora.getMode() : initialMode, { immediate: true });
-  const initialSecret = FLOWER_PASSKEY_SECRETS[initialMode];
-  if (initialSecret && discoveredPasskeys.has(initialSecret.passkey)) showFlowerClue(initialSecret);
 }
 
 let lastTimestamp = 0;
@@ -815,7 +914,8 @@ function animate(timestamp) {
     lastTimestamp = timestamp;
   }
 
-  const dt = Math.min(Math.max((timestamp - lastTimestamp) / 1000, 0), 0.033);
+  const elapsedSeconds = Math.max((timestamp - lastTimestamp) / 1000, 0);
+  const dt = Math.min(elapsedSeconds, 0.033);
   lastTimestamp = timestamp;
 
   if (frozenTime !== null) {
@@ -842,7 +942,9 @@ function animate(timestamp) {
 
   flora.update(dt, state.time, state.width, state.height, interaction);
   flora.render(ctx, state.time);
-  paintClueSparks(dt);
+  if (shakeCharge > 0 && shakeCharge < 1 && (!stroke || timestamp - stroke.time > 160)) {
+    shakeCharge = Math.max(0, shakeCharge - .18 * elapsedSeconds);
+  }
 
   requestAnimationFrame(animate);
 }
