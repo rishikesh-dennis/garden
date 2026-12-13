@@ -37,9 +37,21 @@
         touch-action: none;
         cursor: crosshair;
       }
+
+      @media (max-width: 680px) {
+        .garden-sound-toggle {
+          top: max(12px, env(safe-area-inset-top));
+          right: max(12px, env(safe-area-inset-right));
+          min-height: 36px;
+          padding: 0 11px;
+          font-size: 11px;
+        }
+      }
     </style>
   </head>
   <body>
+    <script src="js/transitions.js"></script>
+    <script src="js/soundscape.js"></script>
     <canvas id="heart-canvas" role="group" aria-label="Heart welcome and keepsake locket"
       aria-description="After the doors open, choose Garden, Letters, or Keepsakes. L toggles the doors. Escape closes a viewer."
       aria-keyshortcuts="L R Space"></canvas>

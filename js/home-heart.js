@@ -73,6 +73,16 @@ export const PASSKEYS_DATA = {
     date: "hidden beneath the lilies",
     body: "no matter the distance between vellore and mangalore, every bloom leads back to you.\n\n(customize this note in js/home-heart.js anytime.)",
   },
+  "xmasr&n": {
+    type: "route",
+    url: "christmas.html",
+    label: "christmas",
+  },
+  myuniverse: {
+    type: "route",
+    url: "polaroids.html",
+    label: "my universe",
+  },
 };
 
 const INNER_CHAMBER = {
@@ -2258,7 +2268,7 @@ function makeLocketPortal(canvas, notes, onOutside) {
       .heart-locket-portal .locket-pages output { color: #e7cdda; font-size: 12px; font-variant-numeric: tabular-nums; }
       .heart-locket-portal [hidden] { display: none; }
       .heart-locket-portal :is(button, textarea):focus-visible { outline: 1px dashed var(--accent); outline-offset: 2px; }
-      .heart-locket-portal.is-inner-chamber { width: min(356px, calc(100% - 46px)); }
+      .heart-locket-portal.is-inner-chamber { width: min(376px, calc(100% - 36px)); }
       .heart-locket-portal.is-secret-card h2 { font-size: clamp(18px, 4.5vw, 21px); text-wrap: balance; }
       .heart-locket-portal .locket-secret-actions:not([hidden]) {
         display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px;
@@ -2273,6 +2283,23 @@ function makeLocketPortal(canvas, notes, onOutside) {
       }
       .heart-locket-portal .locket-passkey input:focus { outline: 1px solid var(--accent); outline-offset: 2px; }
       .heart-locket-portal .locket-passkey input::placeholder { color: #896875; }
+      .heart-locket-portal .locket-constellation {
+        display: flex; flex-wrap: wrap; justify-content: center; align-items: center;
+        gap: 6px 8px; min-height: 28px; margin: 2px 0 4px;
+      }
+      .heart-locket-portal .locket-constellation-dot {
+        color: #63404f; font-size: 11px; line-height: 1.2; padding: 2px 4px; opacity: 0.72;
+        user-select: none; -webkit-user-select: none;
+      }
+      .heart-locket-portal .locket-constellation-pill {
+        min-height: 26px; padding: 2px 8px; border-radius: 999px;
+        border: 1px solid rgba(253, 164, 175, 0.36); background: rgba(253, 164, 175, 0.08);
+        color: #fecdd3; font: 500 11px/1.25 Consolas, Menlo, monospace; white-space: nowrap;
+        transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+      }
+      .heart-locket-portal .locket-constellation-pill:not(:disabled):is(:hover, :focus-visible) {
+        color: #fff5f8; border-color: rgba(253, 164, 175, 0.78); background: rgba(253, 164, 175, 0.18);
+      }
       .heart-locket-portal .locket-passkey .locket-feedback { min-height: 1.55em; margin: 3px 0 5px; color: #c5899f; }
       .heart-locket-portal .locket-passkey .locket-feedback.is-opening { color: #fecdd3; }
       .heart-locket-portal .locket-passkey-actions { display: flex; justify-content: center; gap: 8px; }
@@ -2305,6 +2332,7 @@ function makeLocketPortal(canvas, notes, onOutside) {
       <form class="locket-passkey" hidden>
         <input type="text" aria-label="Passkey" aria-describedby="locket-passkey-feedback" placeholder="••••••••"
           autocomplete="off" autocapitalize="none" spellcheck="false" />
+        <div class="locket-constellation" aria-label="Secret passkeys progress"></div>
         <p id="locket-passkey-feedback" class="locket-feedback" role="status"></p>
         <div class="locket-passkey-actions">
           <button type="button" class="locket-passkey-back">[ ← back ]</button>
@@ -2333,11 +2361,53 @@ function makeLocketPortal(canvas, notes, onOutside) {
   const secretBack = secretActions.querySelector(".locket-secret-back");
   const form = dialog.querySelector(".locket-passkey");
   const passkeyInput = form.querySelector("input");
+  const constellationEl = form.querySelector(".locket-constellation");
   const feedback = form.querySelector(".locket-feedback");
   const unlock = form.querySelector('[type="submit"]');
+  const UNLOCKED_PASSKEYS_KEY = "garden_unlocked_passkeys";
+  const CONSTELLATION_KEYS = ["us4ever", "always", "stargazer", "xmasr&n", "myuniverse"];
   let item = null, closeTimer = 0;
   let cards = [], cardIndex = 0;
   let shake = null, unlockTimer = 0, routeFade = null, canvasFade = null;
+
+  function readUnlockedPasskeys() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(UNLOCKED_PASSKEYS_KEY));
+      if (!Array.isArray(stored)) return new Set();
+      return new Set(stored.map(v => String(v).trim().toLowerCase()).filter(Boolean));
+    } catch {
+      return new Set();
+    }
+  }
+
+  function renderConstellation() {
+    const unlocked = readUnlockedPasskeys();
+    const nodes = [];
+    for (const key of CONSTELLATION_KEYS) {
+      const entry = Object.hasOwn(PASSKEYS_DATA, key) ? PASSKEYS_DATA[key] : null;
+      if (unlocked.has(key) && entry) {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = "locket-constellation-pill";
+        pill.dataset.passkey = key;
+        pill.textContent = `✦ ${key}`;
+        pill.title = entry.label ? `open ${entry.label}` : entry.title;
+        pill.setAttribute("aria-label", `Open unlocked secret ${key}`);
+        pill.addEventListener("click", () => {
+          if (item?.id !== INNER_CHAMBER.id || closeTimer || unlockTimer) return;
+          activatePasskeyEntry(key, entry);
+        });
+        nodes.push(pill);
+      } else {
+        const dot = document.createElement("span");
+        dot.className = "locket-constellation-dot";
+        dot.textContent = "○";
+        dot.setAttribute("aria-label", "Locked secret");
+        nodes.push(dot);
+      }
+    }
+    constellationEl.replaceChildren(...nodes);
+  }
 
   function showChamber(entry = null) {
     const reading = entry !== null;
@@ -2361,6 +2431,7 @@ function makeLocketPortal(canvas, notes, onOutside) {
       feedback.classList.remove("is-opening");
       feedback.textContent = "";
       feedback.removeAttribute("aria-label");
+      renderConstellation();
     }
     if (!dialog.open) {
       dialog.showModal();
@@ -2384,6 +2455,44 @@ function makeLocketPortal(canvas, notes, onOutside) {
     routeFade = canvasFade = null;
   }
 
+  function activatePasskeyEntry(key, entry) {
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    try {
+      const keys = readUnlockedPasskeys();
+      keys.add(key);
+      localStorage.setItem(UNLOCKED_PASSKEYS_KEY, JSON.stringify([...keys]));
+    } catch {
+      // A browser that blocks local storage can still open the destination.
+    }
+    window.GardenSound?.playUnlockChime?.();
+    shake?.cancel();
+    passkeyInput.removeAttribute("aria-invalid");
+    if (entry.type === "secret") {
+      renderConstellation();
+      showChamber(entry);
+      return;
+    }
+    passkeyInput.readOnly = true;
+    unlock.disabled = true;
+    for (const pill of constellationEl.querySelectorAll("button")) {
+      pill.disabled = true;
+    }
+    feedback.classList.add("is-opening");
+    feedback.textContent = "opening...";
+    feedback.setAttribute("aria-label", `opening ${entry.label}`);
+    unlockTimer = window.setTimeout(() => {
+      if (typeof window.navigateWithFade === "function") {
+        window.navigateWithFade(entry.url);
+        return;
+      }
+      const fade = [{ opacity: 1 }, { opacity: 0 }];
+      const timing = { duration: reducedMotion ? 1 : 250, easing: "ease-in-out", fill: "forwards" };
+      canvasFade = canvas.animate(fade, timing);
+      routeFade = dialog.animate(fade, timing);
+      routeFade.onfinish = () => window.location.assign(entry.url);
+    }, 120);
+  }
+
   function submitPasskey(event) {
     event.preventDefault();
     if (item?.id !== INNER_CHAMBER.id || closeTimer || passkeyInput.readOnly) return;
@@ -2401,34 +2510,7 @@ function makeLocketPortal(canvas, notes, onOutside) {
       }
       return;
     }
-
-    try {
-      const name = "garden_unlocked_passkeys";
-      const stored = JSON.parse(localStorage.getItem(name));
-      const keys = new Set(Array.isArray(stored) ? stored : []);
-      keys.add(key);
-      localStorage.setItem(name, JSON.stringify([...keys]));
-    } catch {
-      // A browser that blocks local storage can still open the destination.
-    }
-    shake?.cancel();
-    passkeyInput.removeAttribute("aria-invalid");
-    passkeyInput.readOnly = true;
-    unlock.disabled = true;
-    if (entry.type === "secret") {
-      showChamber(entry);
-      return;
-    }
-    feedback.classList.add("is-opening");
-    feedback.textContent = "opening...";
-    feedback.setAttribute("aria-label", `opening ${entry.label}`);
-    unlockTimer = window.setTimeout(() => {
-      const fade = [{ opacity: 1 }, { opacity: 0 }];
-      const timing = { duration: reducedMotion ? 1 : 250, easing: "ease-in-out", fill: "forwards" };
-      canvasFade = canvas.animate(fade, timing);
-      routeFade = dialog.animate(fade, timing);
-      routeFade.onfinish = () => window.location.assign(entry.url);
-    }, 120);
+    activatePasskeyEntry(key, entry);
   }
 
   function renderCard() {
@@ -2585,18 +2667,26 @@ function createLocket(canvas, config, notes, paintShell) {
   }
   function leave() { pointer = null; updateHover(); }
   function toggle() {
-    if (!pose || gardenFade) return;
+    if (!pose || gardenFade || gardenEntering) return;
     portal?.close();
     const to = (swing?.to ?? 1) === 1 ? 0 : 1;
     swing = { from: progress, to, age: 0, duration: Math.max(.18, SWING_SECONDS * Math.abs(to - progress)) };
   }
+  let gardenEntering = false;
   function cancelGardenFade() {
+    gardenEntering = false;
     if (!gardenFade) return;
     gardenFade.onfinish = null;
     gardenFade.cancel();
     gardenFade = null;
   }
   function enterGarden() {
+    if (gardenEntering) return;
+    gardenEntering = true;
+    if (typeof window.navigateWithFade === "function") {
+      window.navigateWithFade("garden.html");
+      return;
+    }
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
       window.location.assign("garden.html");
       return;
@@ -2617,11 +2707,11 @@ function createLocket(canvas, config, notes, paintShell) {
     portal.open(item);
   }
   function openInner() {
-    if (progress <= INNER_REVEAL || portal?.id() || gardenFade || swing?.to === 0) return;
+    if (progress <= INNER_REVEAL || portal?.id() || gardenFade || gardenEntering || swing?.to === 0) return;
     showPortal(INNER_CHAMBER);
   }
   function open(item) {
-    if (progress <= .16 || portal?.id() || gardenFade) return;
+    if (progress <= .16 || portal?.id() || gardenFade || gardenEntering) return;
     if (typeof config.onOpenCompartment === "function") {
       config.onOpenCompartment(item);
       return;

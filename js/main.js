@@ -14,6 +14,10 @@ const FLOWER_PASSKEY_SECRETS = {
     passkey: "us4ever",
     message: "a pink petal settles with a whisper",
   },
+  "carnations-white": {
+    passkey: "myuniverse",
+    message: "a white petal drifts down with a secret",
+  },
   "roses-red": {
     passkey: "always",
     message: "a crimson petal drifts down with a secret",
@@ -173,6 +177,7 @@ function unfoldClue(secret) {
 
 function dropFlowerClue(secret, origin) {
   rememberDiscovery(secret.passkey);
+  window.GardenSound?.playClueDropChime?.();
   if (reducedMotion.matches) {
     unfoldClue(secret);
     return;

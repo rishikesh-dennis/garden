@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Garden Gift — Floating Polaroids</title>
+    <link rel="icon" href="data:," />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      :root {
+        --bg-pitch: #050507;
+        --glass-pill-bg: rgba(12, 12, 18, 0.66);
+        --pill-border: rgba(255, 194, 209, 0.25);
+        --pill-border-hover: rgba(255, 194, 209, 0.58);
+        --ivory: #fffdf7;
+        --pink-outer: #ffe3ec;
+        --pink-soft: #fda4af;
+        --paper-front: #faf9f6;
+        --paper-front-edge: #f3efe6;
+        --paper-vintage: #f2ebdc;
+        --paper-vintage-edge: #e5dbc7;
+        --paper-back: #f5f3ef;
+        --paper-back-edge: #e9e5dc;
+        --muted: rgba(244, 244, 245, 0.64);
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        background-color: var(--bg-pitch);
+        color: var(--ivory);
+        font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "SF Mono",
+          Menlo, Consolas, monospace;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      /* Subtle warm candlelight/rose ambient room glow on #050507 */
+      .stage {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 64px 16px 96px;
+        background: radial-gradient(
+          circle at 50% 45%,
+          rgba(255, 241, 224, 0.09) 0%,
+          rgba(253, 164, 175, 0.045) 34%,
+          rgba(5, 5, 7, 0) 70%
+        );
+        perspective: 1200px;
+        touch-action: none;
+        cursor: grab;
+      }
+
+      .stage:active {
+        cursor: grabbing;
+      }
+
+      .heart-return,
+      .gyro-pill {
+        position: fixed;
+        z-index: 31;
+        top: max(18px, env(safe-area-inset-top));
+        display: inline-grid;
+        place-items: center;
+        min-height: 40px;
+        padding: 0 14px;
+        border: 1px solid var(--pill-border);
+        border-radius: 999px;
+        background: var(--glass-pill-bg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: var(--pink-outer);
+        font-family: inherit;
+        font-size: 0.75rem;
+        font-weight: 600;
+        line-height: 1.2;
+        text-decoration: none;
+        white-space: nowrap;
+        touch-action: manipulation;
+        cursor: pointer;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.52);
+        transition: border-color 0.2s ease, color 0.2s ease;
+      }
+
+      .heart-return {
+        left: max(14px, env(safe-area-inset-left));
+      }
+
+      .top-right-meta {
+        position: fixed;
+        z-index: 30;
+        top: calc(max(18px, env(safe-area-inset-top)) + 48px);
+        right: max(14px, env(safe-area-inset-right));
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .slide-counter {
+        font-size: 0.70rem;
+        letter-spacing: 0.14em;
+        color: rgba(255, 244, 220, 0.54);
+        pointer-events: none;
+      }
+
+      .gyro-pill {
+        position: static;
+        min-height: 34px;
+        padding: 0 11px;
+        font-size: 0.68rem;
+        font-weight: 500;
+        color: var(--muted);
+      }
+
+      .gyro-pill[hidden] {
+        display: none;
+      }
+
+      .gyro-pill.is-active {
+        color: var(--ivory);
+        border-color: rgba(253, 164, 175, 0.56);
+      }
+
+      .heart-return:is(:hover, :focus-visible),
+      .gyro-pill:is(:hover, :focus-visible) {
+        border-color: var(--pill-border-hover);
+        color: var(--ivory);
+        outline: none;
+      }
+
+      /* 3D Slide + Collectible Float Hierarchy */
+      .polaroid-slide {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        transform-style: preserve-3d;
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 0.24s ease;
+        will-change: transform, opacity;
+      }
+
+      .polaroid-slide.is-exiting-left {
+        transform: translate3d(-125px, 14px, 0) rotateZ(-6deg) scale(0.92);
+        opacity: 0;
+      }
+
+      .polaroid-slide.is-exiting-right {
+        transform: translate3d(125px, 14px, 0) rotateZ(6deg) scale(0.92);
+        opacity: 0;
+      }
+
+      .polaroid-slide.is-entering-right {
+        transition: none;
+        transform: translate3d(115px, 12px, 0) rotateZ(4deg) scale(0.95);
+        opacity: 0;
+      }
+
+      .polaroid-slide.is-entering-left {
+        transition: none;
+        transform: translate3d(-115px, 12px, 0) rotateZ(-4deg) scale(0.95);
+        opacity: 0;
+      }
+
+      .polaroid-float {
+        width: clamp(288px, 34vw, 352px);
+        transform-style: preserve-3d;
+        will-change: transform;
+      }
+
+      .polaroid-flipper {
+        position: relative;
+        width: 100%;
+        transform-style: preserve-3d;
+        transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .polaroid-flipper.is-flipped {
+        transform: rotateY(180deg);
+      }
+
+      .polaroid-face {
+        position: relative;
+        width: 100%;
+        padding: 16px 16px 56px;
+        border-radius: 3px;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        box-shadow: 0 26px 58px rgba(0, 0, 0, 0.78),
+          0 8px 20px rgba(0, 0, 0, 0.50),
+          inset 0 1px 0 rgba(255, 255, 255, 0.85);
+        transition: background 0.32s ease;
+      }
+
+      /* Paper grain overlay (SVG micro-noise) */
+      .polaroid-face::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 3px;
+        pointer-events: none;
+        opacity: 0.045;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+      }
+
+      .polaroid-front {
+        background: linear-gradient(160deg, var(--paper-front) 0%, var(--paper-front-edge) 100%);
+      }
+
+      .polaroid-slide.is-vintage .polaroid-front {
+        background: linear-gradient(160deg, var(--paper-vintage) 0%, var(--paper-vintage-edge) 100%);
+      }
+
+      .polaroid-back {
+        position: absolute;
+        inset: 0;
+        transform: rotateY(180deg);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        background: linear-gradient(155deg, var(--paper-back) 0%, var(--paper-back-edge) 100%);
+        color: #52525b;
+      }
+
+      .polaroid-slide.is-vintage .polaroid-back {
+        background: linear-gradient(155deg, #efe8d8 0%, #e4dac5 100%);
+      }
+
+      /* Recessed Photo Window */
+      .polaroid-well {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 4 / 4.35;
+        overflow: hidden;
+        background: #141418;
+        border-radius: 1px;
+        box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.36),
+          inset 0 0 0 1px rgba(0, 0, 0, 0.22);
+      }
+
+      .polaroid-photo {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center 42%;
+        /* Subtle default instant-film color grade */
+        filter: contrast(1.04) saturate(1.05) brightness(0.99);
+        transition: filter 0.32s ease;
+        pointer-events: none;
+        -webkit-user-drag: none;
+      }
+
+      .polaroid-slide.is-bw .polaroid-photo {
+        filter: grayscale(1) contrast(1.14) brightness(1.02);
+      }
+
+      .polaroid-slide.is-vintage .polaroid-photo {
+        filter: sepia(0.28) contrast(0.95) brightness(1.03) saturate(0.88);
+      }
+
+      .polaroid-slide.is-bw.is-vintage .polaroid-photo {
+        filter: grayscale(1) sepia(0.24) contrast(1.08) brightness(1.01);
+      }
+
+      /* Soft instant-film edge vignette inside photo frame */
+      .polaroid-well::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(
+          circle at 50% 48%,
+          rgba(0, 0, 0, 0) 56%,
+          rgba(12, 10, 10, 0.24) 100%
+        );
+      }
+
+      /* Film grain overlay boosted in Vintage mode */
+      .polaroid-grain {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0.04;
+        mix-blend-mode: overlay;
+        transition: opacity 0.32s ease;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23g)' opacity='1'/%3E%3C/svg%3E");
+      }
+
+      .polaroid-slide.is-vintage .polaroid-grain {
+        opacity: 0.24;
+      }
+
+      /* Real-time glossy specular sheen responding to 3D tilt */
+      .polaroid-sheen {
+        position: absolute;
+        inset: 0;
+        border-radius: 3px;
+        pointer-events: none;
+        mix-blend-mode: screen;
+        opacity: 0.85;
+      }
+
+      /* Matte Polaroid Back Backing Watermark & Typewriter Bottom Stamp */
+      .polaroid-back-backing {
+        width: 100%;
+        aspect-ratio: 4 / 4.35;
+        border-radius: 1px;
+        border: 1px solid rgba(82, 82, 91, 0.09);
+        background: radial-gradient(
+          circle at 50% 50%,
+          rgba(82, 82, 91, 0.04) 0%,
+          rgba(82, 82, 91, 0.015) 70%
+        );
+        display: grid;
+        place-items: center;
+      }
+
+      .polaroid-back-mark {
+        font-size: 0.62rem;
+        letter-spacing: 0.28em;
+        color: rgba(82, 82, 91, 0.22);
+        text-transform: uppercase;
+      }
+
+      .polaroid-back-stamp {
+        position: absolute;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        text-align: center;
+      }
+
+      .stamp-line {
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        color: #52525b;
+        opacity: 0.88;
+        text-transform: lowercase;
+      }
+
+      .stamp-caption {
+        font-size: 10px;
+        letter-spacing: 0.08em;
+        color: #71717a;
+      }
+
+      /* Dynamic Floor Ambient Shadow */
+      .polaroid-shadow {
+        width: clamp(220px, 26vw, 290px);
+        height: 22px;
+        margin-top: 22px;
+        border-radius: 50%;
+        background: radial-gradient(
+          ellipse at center,
+          rgba(0, 0, 0, 0.72) 0%,
+          rgba(255, 244, 220, 0.06) 45%,
+          rgba(0, 0, 0, 0) 74%
+        );
+        filter: blur(8px);
+        pointer-events: none;
+        will-change: transform, opacity;
+      }
+
+      /* Floating Auto-Vanishing Picture Title beneath Polaroid */
+      .polaroid-title {
+        min-height: 1.4em;
+        margin-top: 10px;
+        padding: 0 12px;
+        font-size: 0.74rem;
+        letter-spacing: 0.12em;
+        color: rgba(255, 244, 220, 0.82);
+        text-shadow: 0 2px 12px rgba(5, 5, 7, 0.92);
+        text-align: center;
+        opacity: 0;
+        transform: translateY(10px);
+        transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+          transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+        pointer-events: none;
+      }
+
+      .polaroid-title.is-visible {
+        opacity: 0.84;
+        transform: translateY(0);
+      }
+
+      .polaroid-title.is-vanishing {
+        opacity: 0;
+        transform: translateY(-4px);
+        transition: opacity 0.65s ease, transform 0.65s ease;
+      }
+
+      /* Bottom Frosted-Glass Control Pill Bar */
+      .bottom-dock {
+        position: fixed;
+        z-index: 32;
+        bottom: max(22px, calc(18px + env(safe-area-inset-bottom, 0px)));
+        left: 50%;
+        transform: translateX(-50%);
+        width: max-content;
+        max-width: calc(100vw - 12px);
+      }
+
+      .pill-bar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 4px;
+        border-radius: 999px;
+        border: 1px solid var(--pill-border);
+        background: var(--glass-pill-bg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.60),
+          inset 0 0 12px rgba(255, 253, 247, 0.04);
+      }
+
+      .pill-btn {
+        appearance: none;
+        -webkit-appearance: none;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--muted);
+        font-family: inherit;
+        font-size: 0.74rem;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+        min-height: 36px;
+        padding: 0 11px;
+        cursor: pointer;
+        white-space: nowrap;
+        touch-action: manipulation;
+        transition: color 0.18s ease, background-color 0.18s ease,
+          border-color 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      .pill-btn[hidden] {
+        display: none;
+      }
+
+      .pill-btn:is(:hover, :focus-visible) {
+        color: var(--ivory);
+        border-color: rgba(255, 194, 209, 0.34);
+        outline: none;
+      }
+
+      .pill-btn.is-active {
+        color: var(--ivory);
+        background: rgba(253, 164, 175, 0.14);
+        border-color: rgba(255, 194, 209, 0.54);
+        box-shadow: 0 0 14px rgba(253, 164, 175, 0.20);
+      }
+
+      .pill-divider {
+        width: 1px;
+        height: 16px;
+        background: rgba(255, 255, 255, 0.12);
+        margin: 0 2px;
+      }
+
+      .mobile-row-break {
+        display: none;
+      }
+
+      @media (max-width: 680px) {
+        .stage {
+          padding: 58px 12px 118px;
+        }
+
+        .heart-return {
+          top: max(12px, env(safe-area-inset-top));
+          left: max(10px, env(safe-area-inset-left));
+          min-height: 36px;
+          padding: 0 11px;
+          font-size: 0.69rem;
+        }
+
+        .garden-sound-toggle {
+          top: max(12px, env(safe-area-inset-top));
+          right: max(10px, env(safe-area-inset-right));
+          min-height: 36px;
+          padding: 0 11px;
+          font-size: 0.69rem;
+        }
+
+        .top-right-meta {
+          top: calc(max(12px, env(safe-area-inset-top)) + 44px);
+          right: max(12px, env(safe-area-inset-right));
+        }
+
+        .polaroid-float {
+          width: min(296px, 78vw);
+        }
+
+        .polaroid-face {
+          padding: 14px 14px 48px;
+        }
+
+        .polaroid-back-stamp {
+          left: 14px;
+          right: 14px;
+          bottom: 13px;
+        }
+
+        .polaroid-shadow {
+          width: min(230px, 60vw);
+          margin-top: 16px;
+        }
+
+        .bottom-dock {
+          bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+          max-width: calc(100vw - 16px);
+        }
+
+        .pill-bar {
+          flex-wrap: wrap;
+          border-radius: 20px;
+          padding: 5px 8px;
+          gap: 4px 6px;
+        }
+
+        .pill-btn {
+          min-height: 35px;
+          padding: 0 10px;
+          font-size: 0.68rem;
+        }
+
+        #btn-colour,
+        #btn-bw,
+        #btn-vintage {
+          order: 1;
+        }
+
+        .mobile-row-break {
+          display: block;
+          order: 2;
+          flex-basis: 100%;
+          width: 100%;
+          height: 0;
+        }
+
+        #btn-prev,
+        #btn-flip,
+        #btn-next {
+          order: 3;
+        }
+
+        .pill-divider {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <script src="js/transitions.js"></script>
+    <script src="js/soundscape.js"></script>
+    <a class="heart-return" href="index.html?t=23.0" aria-label="Back to the heart"
+      >[ &larr; heart ]</a
+    >
+
+    <div class="top-right-meta">
+      <button type="button" id="btn-gyro" class="gyro-pill" hidden>
+        [ tilt: off ]
+      </button>
+      <span id="slide-counter" class="slide-counter" aria-live="polite">01 / 02</span>
+    </div>
+
+    <main id="polaroid-stage" class="stage" aria-label="3D floating Polaroid collectible stage">
+      <div id="polaroid-slide" class="polaroid-slide">
+        <div id="polaroid-float" class="polaroid-float">
+          <div
+            id="polaroid-flipper"
+            class="polaroid-flipper"
+            role="button"
+            tabindex="0"
+            aria-pressed="false"
+            aria-label="Floating Polaroid card, double click to flip"
+          >
+            <div id="polaroid-front" class="polaroid-face polaroid-front">
+              <div class="polaroid-well">
+                <img id="polaroid-photo" class="polaroid-photo" alt="Polaroid memory" />
+                <div class="polaroid-grain" aria-hidden="true"></div>
+              </div>
+              <div id="polaroid-sheen" class="polaroid-sheen" aria-hidden="true"></div>
+            </div>
+
+            <div id="polaroid-back" class="polaroid-face polaroid-back">
+              <div class="polaroid-back-backing" aria-hidden="true">
+                <span class="polaroid-back-mark">instant film</span>
+              </div>
+              <div class="polaroid-back-stamp">
+                <div class="stamp-line">
+                  <span id="back-date"></span> &nbsp;&middot;&nbsp;
+                  <span id="back-location"></span>
+                </div>
+                <div id="back-caption" class="stamp-caption" hidden></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="polaroid-shadow" class="polaroid-shadow" aria-hidden="true"></div>
+        <p id="polaroid-title" class="polaroid-title" aria-live="polite"></p>
+      </div>
+    </main>
+
+    <div id="bottom-dock" class="bottom-dock">
+      <nav class="pill-bar" aria-label="Polaroid viewer controls">
+        <button type="button" id="btn-prev" class="pill-btn">[ &larr; prev ]</button>
+        <span class="pill-divider" aria-hidden="true"></span>
+        <button type="button" id="btn-colour" class="pill-btn is-active" aria-pressed="true">
+          [ colour ]
+        </button>
+        <button type="button" id="btn-bw" class="pill-btn" aria-pressed="false">
+          [ b&amp;w ]
+        </button>
+        <button type="button" id="btn-vintage" class="pill-btn" aria-pressed="false">
+          [ vintage ]
+        </button>
+        <span class="mobile-row-break" aria-hidden="true"></span>
+        <button type="button" id="btn-flip" class="pill-btn" aria-pressed="false">
+          [ flip ]
+        </button>
+        <span class="pill-divider" aria-hidden="true"></span>
+        <button type="button" id="btn-next" class="pill-btn">[ next &rarr; ]</button>
+      </nav>
+    </div>
+
+    <script type="module">
+      import { createPolaroidViewer } from "./js/polaroids.js";
+
+      const stageEl = document.getElementById("polaroid-stage");
+      const slideEl = document.getElementById("polaroid-slide");
+      const floatEl = document.getElementById("polaroid-float");
+      const flipperEl = document.getElementById("polaroid-flipper");
+      const cardFrontEl = document.getElementById("polaroid-front");
+      const cardBackEl = document.getElementById("polaroid-back");
+      const photoEl = document.getElementById("polaroid-photo");
+      const sheenEl = document.getElementById("polaroid-sheen");
+      const shadowEl = document.getElementById("polaroid-shadow");
+      const backDateEl = document.getElementById("back-date");
+      const backLocationEl = document.getElementById("back-location");
+      const backCaptionEl = document.getElementById("back-caption");
+      const titleEl = document.getElementById("polaroid-title");
+      const counterEl = document.getElementById("slide-counter");
+
+      const btnPrev = document.getElementById("btn-prev");
+      const btnNext = document.getElementById("btn-next");
+      const btnColour = document.getElementById("btn-colour");
+      const btnBw = document.getElementById("btn-bw");
+      const btnVintage = document.getElementById("btn-vintage");
+      const btnFlip = document.getElementById("btn-flip");
+      const btnGyro = document.getElementById("btn-gyro");
+      const bottomDock = document.getElementById("bottom-dock");
+      let prevFlipped = false;
+
+      const viewer = createPolaroidViewer(
+        {
+          stageEl,
+          slideEl,
+          floatEl,
+          flipperEl,
+          cardFrontEl,
+          cardBackEl,
+          photoEl,
+          sheenEl,
+          shadowEl,
+          backDateEl,
+          backLocationEl,
+          backCaptionEl,
+          titleEl,
+        },
+        {
+          onSlideChange(item, idx, total) {
+            const multi = total > 1;
+            btnPrev.hidden = !multi;
+            btnNext.hidden = !multi;
+            for (const div of document.querySelectorAll(".pill-divider")) {
+              div.hidden = !multi;
+            }
+            counterEl.textContent = `${String(idx + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`;
+            counterEl.hidden = total <= 1;
+          },
+          onLookChange({ colorMode, isVintage, isFlipped }) {
+            btnColour.classList.toggle("is-active", colorMode === "colour");
+            btnColour.setAttribute("aria-pressed", colorMode === "colour" ? "true" : "false");
+            btnBw.classList.toggle("is-active", colorMode === "bw");
+            btnBw.setAttribute("aria-pressed", colorMode === "bw" ? "true" : "false");
+            btnVintage.classList.toggle("is-active", isVintage);
+            btnVintage.setAttribute("aria-pressed", isVintage ? "true" : "false");
+            btnFlip.classList.toggle("is-active", isFlipped);
+            btnFlip.setAttribute("aria-pressed", isFlipped ? "true" : "false");
+            if (isFlipped !== prevFlipped) {
+              prevFlipped = isFlipped;
+              window.GardenSound?.playFlipChime?.();
+            }
+          },
+          onGyroChange(enabled) {
+            btnGyro.classList.toggle("is-active", enabled);
+            btnGyro.textContent = enabled ? "[ tilt: on ]" : "[ tilt: off ]";
+          },
+        }
+      );
+
+      // Show gyroscope pill and attempt permission cleanly on mobile/coarse-pointer devices needing iOS permission
+      const isCoarsePointer = matchMedia("(pointer: coarse)").matches;
+      const needsGyroPerm =
+        typeof DeviceOrientationEvent !== "undefined" &&
+        typeof DeviceOrientationEvent.requestPermission === "function";
+
+      if (needsGyroPerm && isCoarsePointer) {
+        btnGyro.hidden = false;
+        btnGyro.textContent = "[ tilt: tap ]";
+        stageEl.addEventListener(
+          "pointerdown",
+          () => {
+            viewer.enableGyro();
+          },
+          { once: true, passive: true }
+        );
+      }
+
+      // On first pointer interaction on iOS, trigger gyro permission silently only via [ tilt ] pill
+      btnGyro.addEventListener("click", (e) => {
+        e.stopPropagation();
+        viewer.toggleGyro();
+      });
+
+      for (const ev of ["pointerdown", "pointermove", "touchstart", "click"]) {
+        bottomDock.addEventListener(ev, (e) => e.stopPropagation(), { passive: true });
+      }
+
+      btnPrev.addEventListener("click", () => viewer.prev());
+      btnNext.addEventListener("click", () => viewer.next());
+      btnColour.addEventListener("click", () => viewer.setColorMode("colour"));
+      btnBw.addEventListener("click", () => viewer.setColorMode("bw"));
+      btnVintage.addEventListener("click", () => viewer.toggleVintage());
+      btnFlip.addEventListener("click", () => viewer.toggleFlip());
+
+      window.addEventListener("keydown", (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.code === "ArrowRight") viewer.next();
+        else if (e.code === "ArrowLeft") viewer.prev();
+        else if (e.code === "Space" && !e.target.closest?.("button, a")) {
+          e.preventDefault();
+          viewer.toggleFlip();
+        } else if (e.code === "KeyF") {
+          viewer.toggleFlip();
+        }
+      });
+
+      window.__polaroidViewer = viewer;
+      viewer.start();
+    </script>
+  </body>
+</html>

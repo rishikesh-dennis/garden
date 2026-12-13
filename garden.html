@@ -37,12 +37,24 @@
         border-color: var(--pill-border-hover);
         color: var(--ivory);
       }
+      .garden-sound-toggle {
+        min-height: 44px;
+        font-size: 0.75rem;
+      }
       @media (max-width: 680px) {
         .heart-return { top: calc(max(12px, env(safe-area-inset-top)) + 72px); }
+        .garden-sound-toggle {
+          top: calc(max(12px, env(safe-area-inset-top)) + 72px);
+          right: max(14px, env(safe-area-inset-right));
+          min-height: 44px;
+          font-size: 0.72rem;
+        }
       }
     </style>
   </head>
   <body>
+    <script src="js/transitions.js"></script>
+    <script src="js/soundscape.js"></script>
     <canvas id="garden-canvas"></canvas>
     <div id="flower-clue-overlay" aria-hidden="true"></div>
     <div id="switcher-dock" class="switcher-dock">
@@ -59,26 +71,5 @@
     </aside>
     <a class="heart-return" href="index.html?t=23.0" aria-label="Back to the heart">[ ← heart ]</a>
     <script type="module" src="js/main.js"></script>
-    <script type="module">
-      const heartLink = document.querySelector(".heart-return");
-      let exitFade = null;
-      heartLink.addEventListener("click", (event) => {
-        if (event.defaultPrevented || event.button !== 0 ||
-            event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
-            matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        event.preventDefault();
-        if (exitFade) return;
-        exitFade = document.body.animate([{ opacity: 1 }, { opacity: 0 }], {
-          duration: 250, easing: "ease-in-out", fill: "forwards",
-        });
-        exitFade.onfinish = () => location.assign(heartLink.href);
-      });
-      window.addEventListener("pageshow", (event) => {
-        if (!event.persisted || !exitFade) return;
-        exitFade.onfinish = null;
-        exitFade.cancel();
-        exitFade = null;
-      });
-    </script>
   </body>
 </html>
