@@ -479,6 +479,7 @@
       });
 
       scene.start();
+      updateStatus(scene.getState().openedCount);
       window.__christmasScene = scene;
 
       btnSetDown.addEventListener("click", (e) => {
