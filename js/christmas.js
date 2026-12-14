@@ -1542,6 +1542,7 @@ export function createChristmasScene(canvas, hooks = {}) {
     if (!activeGift || viewMode !== "inspecting") return;
     viewMode = "unwrapping";
     activeGift.unwrapProgress = 0;
+    window.GardenSound?.playGiftUnwrap?.();
     const rect = getGiftRect(activeGift, true);
     const confetti = [activeGift.bowColor, activeGift.ribbonColor, "#fde047", "#fffbeb"];
     for (let i = 0; i < 30; i++) {
@@ -1601,7 +1602,8 @@ export function createChristmasScene(canvas, hooks = {}) {
     if (viewMode !== "tree") return;
 
     // Emit shimmering stardust ribbon anywhere across 100% of screen & sky
-    if (Math.hypot(dx, dy) > 1.2) {
+    const moveDist = Math.hypot(dx, dy);
+    if (moveDist > 1.2) {
       emitStardustSegment(oldX, oldY, x, y, pointer.vx, pointer.vy);
     }
 
@@ -1609,8 +1611,11 @@ export function createChristmasScene(canvas, hooks = {}) {
     hoveredGiftIndex = hitG ? hitG.index : -1;
     canvas.style.cursor = hitG ? "pointer" : "crosshair";
 
-    if (!hitG && Math.hypot(dx, dy) > 1.5) {
+    if (!hitG && moveDist > 1.5) {
       disturbTree(x, y, pointer.vx, false);
+      if (moveDist > 2.5) {
+        window.GardenSound?.playStardustSparkle?.();
+      }
     }
   }
 

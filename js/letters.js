@@ -577,7 +577,7 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
     }
     if (inspectPromptEl) inspectPromptEl.hidden = true;
 
-    window.GardenSound?.playFlipChime?.();
+    window.GardenSound?.playWaxUnseal?.();
     setFgFlapAngle(176, false);
 
     if (fgEls?.peekSheet) {
@@ -596,6 +596,7 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
 
   function setBackDown() {
     if (mode === "stage") return;
+    window.GardenSound?.playPaperFold?.();
     clearUnsealTimers();
     mode = "stage";
     drag.active = false;

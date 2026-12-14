@@ -826,7 +826,11 @@ export function createKeepsakesRoom(elements, options = {}) {
     if (id === "ruby-necklace") updateNecklaceChainsCanvas();
     else clearNecklaceChainsCanvas();
 
-    window.GardenSound?.playFlipChime?.();
+    if (id === "star-keychain") {
+      window.GardenSound?.playSilverClink?.(0.55);
+    } else {
+      window.GardenSound?.playCrystalShimmer?.(0.55);
+    }
     options.onPicked?.(spec);
   }
 
@@ -881,9 +885,14 @@ export function createKeepsakesRoom(elements, options = {}) {
 
   function maybePlayClink(strength) {
     const now = performance.now();
-    if (strength > 2.6 && now - pendulum.lastChimeMs > 460) {
+    if (strength > 1.35 && now - pendulum.lastChimeMs > 180) {
       pendulum.lastChimeMs = now;
-      window.GardenSound?.playFlipChime?.();
+      const intensity = clamp((strength - 1.2) / 5.5, 0.2, 1.0);
+      if (activeId === "star-keychain") {
+        window.GardenSound?.playSilverClink?.(intensity);
+      } else {
+        window.GardenSound?.playCrystalShimmer?.(intensity);
+      }
     }
   }
 

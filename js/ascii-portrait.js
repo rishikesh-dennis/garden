@@ -1168,11 +1168,13 @@ export function createAsciiPortrait(canvas, options = {}) {
 
   function next() {
     if (portraits.length <= 1) return;
+    window.GardenSound?.playPortraitTick?.();
     activatePortrait(requestedIndex + 1, { replayIntro: true });
   }
 
   function prev() {
     if (portraits.length <= 1) return;
+    window.GardenSound?.playPortraitTick?.();
     activatePortrait(requestedIndex - 1, { replayIntro: true });
   }
 

@@ -290,7 +290,12 @@ export function createPolaroidViewer(elements, options = {}) {
 
   function setFlipped(nextFlipped) {
     lastTap = null;
-    isFlipped = Boolean(nextFlipped);
+    const flippedBool = Boolean(nextFlipped);
+    const shouldPlayFlip = running && !isTransitioning && flippedBool !== isFlipped;
+    isFlipped = flippedBool;
+    if (shouldPlayFlip) {
+      window.GardenSound?.playCardFlip?.();
+    }
     if (cardEl) {
       cardEl.classList.toggle("is-flipped", isFlipped);
       cardEl.setAttribute("aria-pressed", isFlipped ? "true" : "false");
@@ -316,6 +321,7 @@ export function createPolaroidViewer(elements, options = {}) {
 
   function stepSlide(delta) {
     if (slides.length <= 1 || isTransitioning) return;
+    window.GardenSound?.playCardSlide?.();
     lastTap = null;
     isTransitioning = true;
     const nextIdx = ((activeIndex + delta) % slides.length + slides.length) % slides.length;

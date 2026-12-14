@@ -21,6 +21,12 @@
   const LOOKAHEAD_MS = 180;
   const SCHEDULE_AHEAD_SEC = 0.45;
   const MASTER_ACTIVE_GAIN = 0.58;
+  const MAX_BRUSH_VOICES = 4;
+  const MIN_BRUSH_INTERVAL_MS = 48;
+  const BRUSH_MASTER_LPF_HZ = 6200;
+  const MAX_FOLEY_VOICES = 6;
+  const FOLEY_MASTER_LPF_HZ = 8400;
+  const STARDUST_SPARKLE_FREQS = [2637.02, 3135.96, 3520.0];
 
   const AudioCtx = window.AudioContext || window.webkitAudioContext || null;
 
@@ -46,6 +52,30 @@
   let warmFilter = null;
   let dryBus = null;
   let wetSend = null;
+  let brushBus = null;
+  let brushMasterFilter = null;
+  let foleyBus = null;
+  let foleyMasterFilter = null;
+  let pinkNoiseBuffer = null;
+  const activeBrushEnds = [];
+  const activeFoleyEnds = [];
+  const foleyCooldowns = Object.create(null);
+  const foleyCounts = {
+    locketTick: 0,
+    chamberUnlock: 0,
+    cardSlide: 0,
+    cardFlip: 0,
+    waxUnseal: 0,
+    paperFold: 0,
+    silverClink: 0,
+    crystalShimmer: 0,
+    giftUnwrap: 0,
+    stardustSparkle: 0,
+    portraitTick: 0,
+  };
+  let foleySoundsPlayed = 0;
+  let lastBrushTriggerMs = -1e9;
+  let brushGrainsPlayed = 0;
   let schedulerTimer = 0;
   let nextStepTime = 0;
   let chordIdx = 0;
@@ -54,6 +84,53 @@
   let notesScheduled = 0;
   let chimesPlayed = 0;
   let resumeHookAttached = false;
+
+  function buildPinkNoiseBuffer(audioCtx) {
+    // 1.5s Paul Kellet refined pink-noise buffer generated once per AudioContext
+    const length = Math.max(1, Math.round(audioCtx.sampleRate * 1.5));
+    const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let b0 = 0;
+    let b1 = 0;
+    let b2 = 0;
+    let b3 = 0;
+    let b4 = 0;
+    let b5 = 0;
+    let b6 = 0;
+    let maxAbs = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      const pink = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
+      b6 = white * 0.115926;
+      data[i] = pink;
+      const absSample = pink < 0 ? -pink : pink;
+      if (absSample > maxAbs) maxAbs = absSample;
+    }
+    const normScale = maxAbs > 0 ? 0.88 / maxAbs : 0.25;
+    for (let i = 0; i < length; i++) {
+      data[i] *= normScale;
+    }
+    return buffer;
+  }
+
+  function pruneActiveVoices(endsList, now) {
+    for (let i = endsList.length - 1; i >= 0; i--) {
+      if (endsList[i] <= now) {
+        endsList.splice(i, 1);
+      }
+    }
+    return endsList.length;
+  }
+
+  function pruneActiveBrushVoices(now) {
+    return pruneActiveVoices(activeBrushEnds, now);
+  }
 
   function injectStyles() {
     if (document.getElementById(STYLE_ID)) return;
@@ -190,10 +267,36 @@
       dryBus.connect(warmFilter);
       wetOut.connect(warmFilter);
       warmFilter.connect(masterGain);
+
+      brushBus = ctx.createGain();
+      brushBus.gain.setValueAtTime(1.0, ctx.currentTime);
+      brushMasterFilter = ctx.createBiquadFilter();
+      brushMasterFilter.type = "lowpass";
+      brushMasterFilter.frequency.setValueAtTime(BRUSH_MASTER_LPF_HZ, ctx.currentTime);
+      brushMasterFilter.Q.setValueAtTime(0.65, ctx.currentTime);
+      brushBus.connect(brushMasterFilter);
+      brushMasterFilter.connect(masterGain);
+
+      foleyBus = ctx.createGain();
+      foleyBus.gain.setValueAtTime(1.0, ctx.currentTime);
+      foleyMasterFilter = ctx.createBiquadFilter();
+      foleyMasterFilter.type = "lowpass";
+      foleyMasterFilter.frequency.setValueAtTime(FOLEY_MASTER_LPF_HZ, ctx.currentTime);
+      foleyMasterFilter.Q.setValueAtTime(0.65, ctx.currentTime);
+      foleyBus.connect(foleyMasterFilter);
+      foleyMasterFilter.connect(masterGain);
+
+      pinkNoiseBuffer = buildPinkNoiseBuffer(ctx);
+
       masterGain.connect(ctx.destination);
       return true;
     } catch {
       ctx = null;
+      pinkNoiseBuffer = null;
+      brushBus = null;
+      brushMasterFilter = null;
+      foleyBus = null;
+      foleyMasterFilter = null;
       return false;
     }
   }
@@ -384,16 +487,39 @@
       .catch(() => false);
   }
 
+  function unlockFromGesture() {
+    if (!enabled) return Promise.resolve(false);
+    if (!ensureAudioGraph() || !ctx) return Promise.resolve(false);
+    // Silent 1-sample unlock prime for iOS Safari / WebKit when resuming on first brush touch
+    if (ctx.state !== "running") {
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate);
+        const silentSrc = ctx.createBufferSource();
+        const silentGain = ctx.createGain();
+        silentGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        silentSrc.buffer = silentBuf;
+        silentSrc.connect(silentGain);
+        silentGain.connect(ctx.destination);
+        silentSrc.start(ctx.currentTime);
+        silentSrc.stop(ctx.currentTime + 0.002);
+      } catch {
+        // Ignore if context forbids source creation prior to resume.
+      }
+    }
+    return activateAudio();
+  }
+
   function attachGestureResume() {
     if (resumeHookAttached) return;
     resumeHookAttached = true;
     const onGesture = (event) => {
       if (!enabled) return;
       if (event.target?.closest?.(`#${TOGGLE_ID}`)) return;
-      activateAudio();
+      unlockFromGesture();
     };
     window.addEventListener("pointerdown", onGesture, { capture: true, passive: true });
     window.addEventListener("touchstart", onGesture, { capture: true, passive: true });
+    window.addEventListener("touchend", onGesture, { capture: true, passive: true });
     window.addEventListener("keydown", onGesture, { capture: true, passive: true });
   }
 
@@ -473,11 +599,478 @@
     ]);
   }
 
+  function scheduleBrushGrain(opts = {}) {
+    if (!enabled || !ctx || ctx.state !== "running" || !brushBus) return false;
+    if (!pinkNoiseBuffer) {
+      pinkNoiseBuffer = buildPinkNoiseBuffer(ctx);
+    }
+    const {
+      intensity = 0.5,
+      density = 0.5,
+      foliageRatio = 0.35,
+      pan = 0,
+      offsetSec = 0,
+      releaseScale = 1.0,
+    } = opts;
+
+    const start = ctx.currentTime + 0.004 + Math.max(0, offsetSec);
+    pruneActiveBrushVoices(ctx.currentTime);
+    let overlappingAtStart = 0;
+    for (let i = 0; i < activeBrushEnds.length; i++) {
+      if (activeBrushEnds[i] > start) overlappingAtStart++;
+    }
+    if (overlappingAtStart >= MAX_BRUSH_VOICES) return false;
+
+    const safeI = Math.max(0, Math.min(1, Number(intensity) || 0));
+    const safeD = Math.max(0, Math.min(1, Number(density) || 0));
+    const safeFoliage = Math.max(0, Math.min(1, Number.isFinite(foliageRatio) ? foliageRatio : 0.35));
+
+    const blend = Math.max(0, Math.min(1, safeI * 0.65 + safeD * 0.35));
+    const peakGain = 0.035 + blend * (0.095 - 0.035);
+    const attackSec = 0.016;
+    const releaseBase = 0.065 + 0.070 * Math.max(0, Math.min(1, safeD * 0.45 + safeI * 0.25 + Math.random() * 0.30));
+    const releaseSec = Math.max(0.065, Math.min(0.135, releaseBase * releaseScale));
+    const totalDur = attackSec + releaseSec;
+    const end = start + totalDur;
+
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = pinkNoiseBuffer;
+      src.playbackRate.setValueAtTime(0.94 + Math.random() * 0.14, start);
+
+      // Warm foliage / stem layer (~1,150 Hz ±18%, Q 1.6)
+      const foliageBP = ctx.createBiquadFilter();
+      foliageBP.type = "bandpass";
+      foliageBP.frequency.setValueAtTime(1150 * (0.82 + Math.random() * 0.36), start);
+      foliageBP.Q.setValueAtTime(1.6, start);
+      const foliageGain = ctx.createGain();
+      foliageGain.gain.setValueAtTime(0.68 + safeFoliage * 0.34 + safeD * 0.12, start);
+
+      // Delicate silk petal whisper layer (~3,600 Hz ±20%, Q 2.1)
+      const petalBP = ctx.createBiquadFilter();
+      petalBP.type = "bandpass";
+      petalBP.frequency.setValueAtTime(3600 * (0.80 + Math.random() * 0.40), start);
+      petalBP.Q.setValueAtTime(2.1, start);
+      const petalGain = ctx.createGain();
+      petalGain.gain.setValueAtTime(0.88 - safeFoliage * 0.22 + safeI * 0.18, start);
+
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, start);
+      env.gain.linearRampToValueAtTime(peakGain, start + attackSec);
+      env.gain.exponentialRampToValueAtTime(0.0001, end);
+
+      src.connect(foliageBP);
+      foliageBP.connect(foliageGain);
+      foliageGain.connect(env);
+
+      src.connect(petalBP);
+      petalBP.connect(petalGain);
+      petalGain.connect(env);
+
+      let panNode = null;
+      if (typeof ctx.createStereoPanner === "function" && pan !== 0) {
+        panNode = ctx.createStereoPanner();
+        panNode.pan.setValueAtTime(Math.max(-0.75, Math.min(0.75, pan)), start);
+        env.connect(panNode);
+        panNode.connect(brushBus);
+      } else {
+        env.connect(brushBus);
+      }
+
+      const maxOffset = Math.max(0.01, pinkNoiseBuffer.duration - totalDur - 0.05);
+      const offset = Math.random() * maxOffset;
+      src.start(start, offset, totalDur + 0.04);
+      src.stop(end + 0.025);
+
+      activeBrushEnds.push(end + 0.02);
+      brushGrainsPlayed++;
+
+      src.onended = () => {
+        try {
+          src.disconnect();
+          foliageBP.disconnect();
+          foliageGain.disconnect();
+          petalBP.disconnect();
+          petalGain.disconnect();
+          env.disconnect();
+          if (panNode) panNode.disconnect();
+        } catch {
+          // Ignore teardown errors if context closed.
+        }
+      };
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function playPetalBrush(options = {}) {
+    if (!enabled) return false;
+    if (!ensureAudioGraph() || !ctx || ctx.state !== "running") return false;
+    const nowMs = performance.now();
+    if (nowMs - lastBrushTriggerMs < MIN_BRUSH_INTERVAL_MS) return false;
+    const played = scheduleBrushGrain(options);
+    if (played) {
+      lastBrushTriggerMs = nowMs;
+    }
+    return played;
+  }
+
+  function playPetalFlutter() {
+    if (!enabled) return;
+    if (!ensureAudioGraph() || !ctx) return;
+    const trigger = () => {
+      if (!enabled || !ctx || ctx.state !== "running") return;
+      scheduleBrushGrain({
+        intensity: 0.78,
+        density: 0.86,
+        foliageRatio: 0.62,
+        pan: -0.14,
+        offsetSec: 0,
+        releaseScale: 1.08,
+      });
+      scheduleBrushGrain({
+        intensity: 0.62,
+        density: 0.78,
+        foliageRatio: 0.42,
+        pan: 0.16,
+        offsetSec: 0.068,
+        releaseScale: 1.04,
+      });
+      const base = ctx.currentTime + 0.018;
+      const notes = [
+        { freq: 783.99, offset: 0.015, gain: 0.036, decay: 1.45, pan: -0.14 },
+        { freq: 987.77, offset: 0.105, gain: 0.040, decay: 1.60, pan: 0.14 },
+        { freq: 1318.51, offset: 0.205, gain: 0.042, decay: 1.90, pan: 0.0 },
+      ];
+      for (const n of notes) {
+        scheduleTone(n.freq, base + (n.offset || 0), {
+          gain: Math.min(0.08, n.gain ?? 0.042),
+          attack: 0.008,
+          decay: n.decay ?? 1.5,
+          pan: n.pan ?? 0,
+          cutoff: 3800,
+          overtoneGain: 0.3,
+          overtoneRatio: 2,
+          wet: true,
+        });
+      }
+      chimesPlayed++;
+    };
+    if (ctx.state === "running") {
+      trigger();
+    } else {
+      ctx.resume().then(trigger).catch(() => {});
+    }
+  }
+
   function playUnwrapChime() {
     // Single warm sparkling bell note on ribbon untie
     playChimeNotes([
       { freq: 1174.66, offset: 0.0, gain: 0.054, decay: 1.45, pan: -0.06 },
     ]);
+  }
+
+  function scheduleFoleyNoise(start, opts) {
+    if (!ctx || !foleyBus) return;
+    if (!pinkNoiseBuffer) pinkNoiseBuffer = buildPinkNoiseBuffer(ctx);
+    const {
+      filterType = "bandpass",
+      freqStart = 1200,
+      freqEnd = 0,
+      q = 1.6,
+      attack = 0.006,
+      duration = 0.05,
+      gain = 0.04,
+      pan = 0,
+      playbackRate = 1.0,
+    } = opts;
+    const end = start + Math.max(0.014, duration);
+    const safePeak = Math.min(0.075, Math.max(0.002, gain));
+    const src = ctx.createBufferSource();
+    src.buffer = pinkNoiseBuffer;
+    src.playbackRate.setValueAtTime(playbackRate, start);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freqStart, start);
+    if (freqEnd > 0 && freqEnd !== freqStart) {
+      filter.frequency.exponentialRampToValueAtTime(freqEnd, end);
+    }
+    filter.Q.setValueAtTime(q, start);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(safePeak, start + Math.min(attack, duration * 0.4));
+    env.gain.exponentialRampToValueAtTime(0.0001, end);
+
+    src.connect(filter);
+    filter.connect(env);
+    let panNode = null;
+    if (typeof ctx.createStereoPanner === "function" && pan !== 0) {
+      panNode = ctx.createStereoPanner();
+      panNode.pan.setValueAtTime(Math.max(-0.75, Math.min(0.75, pan)), start);
+      env.connect(panNode);
+      panNode.connect(foleyBus);
+    } else {
+      env.connect(foleyBus);
+    }
+
+    const maxOffset = Math.max(0.01, pinkNoiseBuffer.duration - duration - 0.04);
+    const offset = Math.random() * maxOffset;
+    src.start(start, offset, duration + 0.03);
+    src.stop(end + 0.02);
+    activeFoleyEnds.push(end + 0.015);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        filter.disconnect();
+        env.disconnect();
+        if (panNode) panNode.disconnect();
+      } catch {
+        // Ignore teardown errors if context closed.
+      }
+    };
+  }
+
+  function scheduleFoleyTone(start, opts) {
+    if (!ctx || !foleyBus) return;
+    const {
+      oscType = "sine",
+      freqStart = 1200,
+      freqEnd = 0,
+      attack = 0.002,
+      duration = 0.05,
+      gain = 0.035,
+      pan = 0,
+      wetMix = 0,
+    } = opts;
+    const end = start + Math.max(0.012, duration);
+    const safePeak = Math.min(0.075, Math.max(0.001, gain));
+    const osc = ctx.createOscillator();
+    osc.type = oscType;
+    osc.frequency.setValueAtTime(freqStart, start);
+    if (freqEnd > 0 && freqEnd !== freqStart) {
+      osc.frequency.exponentialRampToValueAtTime(freqEnd, end);
+    }
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.linearRampToValueAtTime(safePeak, start + Math.min(attack, duration * 0.35));
+    env.gain.exponentialRampToValueAtTime(0.0001, end);
+
+    osc.connect(env);
+    let panNode = null;
+    let outNode = env;
+    if (typeof ctx.createStereoPanner === "function" && pan !== 0) {
+      panNode = ctx.createStereoPanner();
+      panNode.pan.setValueAtTime(Math.max(-0.75, Math.min(0.75, pan)), start);
+      env.connect(panNode);
+      outNode = panNode;
+    }
+    outNode.connect(foleyBus);
+    let wetTap = null;
+    if (wetMix > 0 && wetSend) {
+      wetTap = ctx.createGain();
+      wetTap.gain.setValueAtTime(wetMix, start);
+      outNode.connect(wetTap);
+      wetTap.connect(wetSend);
+    }
+
+    osc.start(start);
+    osc.stop(end + 0.015);
+    activeFoleyEnds.push(end + 0.01);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        env.disconnect();
+        if (panNode) panNode.disconnect();
+        if (wetTap) wetTap.disconnect();
+      } catch {
+        // Ignore teardown errors if context closed.
+      }
+    };
+  }
+
+  function runFoley(name, cooldownMs, builder, { allowResume = true } = {}) {
+    if (!enabled) return false;
+    const nowMs = performance.now();
+    if (nowMs - (foleyCooldowns[name] ?? -1e9) < cooldownMs) return false;
+    if (!ensureAudioGraph() || !ctx || !foleyBus) return false;
+    foleyCooldowns[name] = nowMs;
+
+    const trigger = () => {
+      if (!enabled || !ctx || ctx.state !== "running" || !foleyBus) return false;
+      if (pruneActiveVoices(activeFoleyEnds, ctx.currentTime) >= MAX_FOLEY_VOICES) return false;
+      try {
+        builder(ctx.currentTime + 0.004);
+        if (Object.hasOwn(foleyCounts, name)) foleyCounts[name]++;
+        foleySoundsPlayed++;
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    if (ctx.state === "running") {
+      return trigger();
+    }
+    if (allowResume) {
+      ctx.resume().then(trigger).catch(() => {});
+    }
+    return false;
+  }
+
+  function playLocketTick() {
+    return runFoley("locketTick", 75, (start) => {
+      // 22ms muted metallic watch/locket click (1,800 Hz + 3,400 Hz, peak 0.035)
+      scheduleFoleyTone(start, { freqStart: 1800, attack: 0.002, duration: 0.022, gain: 0.025 });
+      scheduleFoleyTone(start, { freqStart: 3400, attack: 0.0015, duration: 0.019, gain: 0.010 });
+    });
+  }
+
+  function playChamberUnlock() {
+    return runFoley("chamberUnlock", 220, (start) => {
+      // Soft E5 -> B5 music-box fifth, 180ms gentle bell decay, peak 0.055
+      scheduleFoleyTone(start, { freqStart: 659.25, attack: 0.007, duration: 0.180, gain: 0.048, pan: -0.12, wetMix: 0.18 });
+      scheduleFoleyTone(start + 0.075, { freqStart: 987.77, attack: 0.007, duration: 0.180, gain: 0.055, pan: 0.12, wetMix: 0.20 });
+      chimesPlayed++;
+    });
+  }
+
+  function playCardSlide() {
+    return runFoley("cardSlide", 90, (start) => {
+      // 48ms filtered cardstock swipe (1,400 Hz bandpass pink noise, peak 0.04)
+      scheduleFoleyNoise(start, {
+        filterType: "bandpass",
+        freqStart: 1400 * (0.94 + Math.random() * 0.12),
+        q: 1.8,
+        attack: 0.007,
+        duration: 0.048,
+        gain: 0.040,
+      });
+    });
+  }
+
+  function playCardFlip() {
+    return runFoley("cardFlip", 110, (start) => {
+      // 65ms downward-to-upward matte-paper turn (950 Hz -> 1,650 Hz sweep, peak 0.045)
+      scheduleFoleyNoise(start, {
+        filterType: "bandpass",
+        freqStart: 950,
+        freqEnd: 1650,
+        q: 1.85,
+        attack: 0.009,
+        duration: 0.065,
+        gain: 0.045,
+      });
+    });
+  }
+
+  function playWaxUnseal() {
+    return runFoley("waxUnseal", 180, (start) => {
+      // 28ms soft 240 Hz wax thump followed by 95ms 1,100 Hz parchment unfold (peak 0.055)
+      scheduleFoleyTone(start, { freqStart: 240, freqEnd: 155, attack: 0.003, duration: 0.028, gain: 0.046 });
+      scheduleFoleyNoise(start + 0.022, {
+        filterType: "bandpass",
+        freqStart: 1100 * (0.95 + Math.random() * 0.10),
+        q: 1.45,
+        attack: 0.012,
+        duration: 0.095,
+        gain: 0.055,
+      });
+    });
+  }
+
+  function playPaperFold() {
+    return runFoley("paperFold", 140, (start) => {
+      // Gentle 55ms paper tuck (850 Hz low-passed rustle, peak 0.035)
+      scheduleFoleyNoise(start, {
+        filterType: "lowpass",
+        freqStart: 850,
+        q: 0.75,
+        attack: 0.008,
+        duration: 0.055,
+        gain: 0.035,
+      });
+    });
+  }
+
+  function playSilverClink(intensity = 0.5) {
+    const safeI = Math.max(0, Math.min(1, Number(intensity) || 0));
+    return runFoley("silverClink", 180, (start) => {
+      // Sterling-silver jump-ring clink (4,180 Hz & 6,340 Hz, 70ms decay, peak 0.025–0.05)
+      const totalPeak = 0.025 + safeI * 0.025;
+      const jitter = 0.985 + Math.random() * 0.03;
+      scheduleFoleyTone(start, { freqStart: 4180 * jitter, attack: 0.002, duration: 0.070, gain: totalPeak * 0.62, pan: -0.06, wetMix: 0.08 });
+      scheduleFoleyTone(start, { freqStart: 6340 * jitter, attack: 0.002, duration: 0.062, gain: totalPeak * 0.38, pan: 0.08, wetMix: 0.06 });
+    });
+  }
+
+  function playCrystalShimmer(intensity = 0.5) {
+    const safeI = Math.max(0, Math.min(1, Number(intensity) || 0));
+    return runFoley("crystalShimmer", 180, (start) => {
+      // Gemstone bell partials (5,200 Hz + 7,100 Hz) + 35ms fine-chain whisper (peak 0.02–0.045)
+      const totalPeak = 0.020 + safeI * 0.025;
+      const jitter = 0.99 + Math.random() * 0.02;
+      scheduleFoleyTone(start, { freqStart: 5200 * jitter, attack: 0.0025, duration: 0.095, gain: totalPeak * 0.54, pan: -0.08, wetMix: 0.12 });
+      scheduleFoleyTone(start + 0.006, { freqStart: 7100 * jitter, attack: 0.0025, duration: 0.085, gain: totalPeak * 0.32, pan: 0.10, wetMix: 0.10 });
+      scheduleFoleyNoise(start, { filterType: "bandpass", freqStart: 5400, q: 2.0, attack: 0.004, duration: 0.035, gain: totalPeak * 0.42 });
+    });
+  }
+
+  function playGiftUnwrap() {
+    return runFoley("giftUnwrap", 180, (start) => {
+      // Soft 105ms ribbon-slide + delicate tissue-paper crinkle (2,400 Hz & 4,200 Hz, peak 0.055)
+      scheduleFoleyNoise(start, {
+        filterType: "bandpass",
+        freqStart: 2400 * (0.95 + Math.random() * 0.10),
+        q: 1.7,
+        attack: 0.010,
+        duration: 0.095,
+        gain: 0.038,
+        pan: -0.08,
+      });
+      scheduleFoleyNoise(start + 0.020, {
+        filterType: "bandpass",
+        freqStart: 4200 * (0.94 + Math.random() * 0.12),
+        q: 2.1,
+        attack: 0.008,
+        duration: 0.085,
+        gain: 0.034,
+        pan: 0.08,
+      });
+    });
+  }
+
+  function playStardustSparkle() {
+    return runFoley("stardustSparkle", 95, (start) => {
+      // Ultra-faint 90ms crystalline bell partial (2,637 / 3,136 / 3,520 Hz, peak 0.018)
+      const freq = STARDUST_SPARKLE_FREQS[Math.floor(Math.random() * STARDUST_SPARKLE_FREQS.length)];
+      const pan = (Math.random() - 0.5) * 0.70;
+      scheduleFoleyTone(start, {
+        freqStart: freq * (0.996 + Math.random() * 0.008),
+        attack: 0.004,
+        duration: 0.090,
+        gain: 0.018,
+        pan,
+        wetMix: 0.16,
+      });
+    }, { allowResume: false });
+  }
+
+  function playPortraitTick() {
+    return runFoley("portraitTick", 80, (start) => {
+      // Quiet 20ms vintage mechanical switch/typewriter tick (1,350 Hz damped impulse, peak 0.035)
+      scheduleFoleyTone(start, {
+        oscType: "triangle",
+        freqStart: 1350,
+        freqEnd: 620,
+        attack: 0.0015,
+        duration: 0.020,
+        gain: 0.035,
+      });
+    });
   }
 
   function mountToggle() {
@@ -498,7 +1091,7 @@
     const stopCanvasLeak = (e) => {
       e.stopPropagation();
     };
-    for (const ev of ["pointerdown", "pointermove", "touchstart", "wheel"]) {
+    for (const ev of ["pointerdown", "pointermove", "touchstart", "touchmove", "wheel"]) {
       toggleBtn.addEventListener(ev, stopCanvasLeak, { passive: true });
     }
     toggleBtn.addEventListener("click", (e) => {
@@ -520,15 +1113,35 @@
     isPlaying: () => Boolean(enabled && ctx && ctx.state === "running"),
     setEnabled,
     toggle,
+    unlockFromGesture,
     playUnlockChime,
     playClueDropChime,
+    playPetalBrush,
+    playPetalFlutter,
     playFlipChime,
     playUnwrapChime,
+    playLocketTick,
+    playChamberUnlock,
+    playCardSlide,
+    playCardFlip,
+    playWaxUnseal,
+    playPaperFold,
+    playSilverClink,
+    playCrystalShimmer,
+    playGiftUnwrap,
+    playStardustSparkle,
+    playPortraitTick,
     getState: () => ({
       enabled,
       audioState: ctx ? ctx.state : "uninitialized",
       notesScheduled,
       chimesPlayed,
+      brushGrainsPlayed,
+      activeBrushVoices: ctx ? pruneActiveBrushVoices(ctx.currentTime) : 0,
+      foleySoundsPlayed,
+      activeFoleyVoices: ctx ? pruneActiveVoices(activeFoleyEnds, ctx.currentTime) : 0,
+      foleyCounts: { ...foleyCounts },
+      pinkNoiseReady: Boolean(pinkNoiseBuffer),
     }),
   };
 

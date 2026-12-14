@@ -2464,7 +2464,7 @@ function makeLocketPortal(canvas, notes, onOutside) {
     } catch {
       // A browser that blocks local storage can still open the destination.
     }
-    window.GardenSound?.playUnlockChime?.();
+    window.GardenSound?.playChamberUnlock?.();
     shake?.cancel();
     passkeyInput.removeAttribute("aria-invalid");
     if (entry.type === "secret") {
@@ -2708,10 +2708,12 @@ function createLocket(canvas, config, notes, paintShell) {
   }
   function openInner() {
     if (progress <= INNER_REVEAL || portal?.id() || gardenFade || gardenEntering || swing?.to === 0) return;
+    window.GardenSound?.playLocketTick?.();
     showPortal(INNER_CHAMBER);
   }
   function open(item) {
     if (progress <= .16 || portal?.id() || gardenFade || gardenEntering) return;
+    window.GardenSound?.playLocketTick?.();
     if (typeof config.onOpenCompartment === "function") {
       config.onOpenCompartment(item);
       return;
