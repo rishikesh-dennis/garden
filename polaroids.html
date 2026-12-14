@@ -336,11 +336,11 @@
         position: absolute;
         left: 16px;
         right: 16px;
-        bottom: 16px;
+        bottom: 12px;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 3px;
+        gap: 2px;
         text-align: center;
       }
 
@@ -357,9 +357,21 @@
       }
 
       .stamp-caption {
-        font-size: 10px;
+        font-size: 9.5px;
         letter-spacing: 0.08em;
         color: #71717a;
+      }
+
+      .stamp-camera {
+        font-size: 8.8px;
+        letter-spacing: 0.13em;
+        color: #71717a;
+        opacity: 0.72;
+        text-transform: lowercase;
+      }
+
+      .stamp-camera[hidden] {
+        display: none;
       }
 
       /* Dynamic Floor Ambient Shadow */
@@ -655,6 +667,7 @@
   <body>
     <script src="js/transitions.js"></script>
     <script src="js/soundscape.js"></script>
+    <script type="module" src="js/exif-reader.js"></script>
     <a class="heart-return" href="index.html?t=23.0" aria-label="Back to the heart"
       >[ &larr; heart ]</a
     >
@@ -692,6 +705,7 @@
                   ><span id="back-location"></span>
                 </div>
                 <div id="back-caption" class="stamp-caption" hidden></div>
+                <div id="back-camera" class="stamp-camera" hidden></div>
               </div>
               <div id="polaroid-back-sheen" class="polaroid-sheen polaroid-sheen--back" aria-hidden="true"></div>
             </div>
@@ -776,6 +790,7 @@
       const backDateEl = document.getElementById("back-date");
       const backLocationEl = document.getElementById("back-location");
       const backCaptionEl = document.getElementById("back-caption");
+      const backCameraEl = document.getElementById("back-camera");
       const titleEl = document.getElementById("polaroid-title");
       const counterEl = document.getElementById("slide-counter");
 
@@ -827,6 +842,7 @@
           backDateEl,
           backLocationEl,
           backCaptionEl,
+          backCameraEl,
           titleEl,
         },
         {

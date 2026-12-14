@@ -3,6 +3,7 @@
 // optional per-number overrides below for titles, dates, and locations.
 
 import { discoverFolderPhotos, loadImageElement, IMAGE_EXTENSIONS } from "./photo-discovery.js";
+import { extractPhotoExif, resolveLocationFromCoords } from "./exif-reader.js";
 import { clamp, createGyroTracker, createSpringGimbal } from "./tilt-gimbal.js";
 
 export const POLAROID_OVERRIDES = {
@@ -74,13 +75,19 @@ export async function resolvePolaroidsList(entries = null) {
   }
 
   return found.map(({ numIndex, src, img, override, manifestMeta }) => ({
-    id: manifestMeta?.id || override?.id || `polaroid-${numIndex}`,
+    id: override?.id || manifestMeta?.id || `polaroid-${numIndex}`,
+    numIndex,
     src,
     resolvedSrc: src,
-    title: manifestMeta?.title ?? override?.title ?? "",
-    date: manifestMeta?.date ?? override?.date ?? "",
-    location: manifestMeta?.location ?? override?.location ?? "",
-    caption: manifestMeta?.caption ?? override?.caption ?? "",
+    override: override || null,
+    manifestMeta: manifestMeta || null,
+    exif: null,
+    exifPromise: null,
+    title: override?.title ?? manifestMeta?.title ?? "",
+    date: override?.date ?? manifestMeta?.date ?? "",
+    location: override?.location ?? manifestMeta?.location ?? "",
+    camera: override?.camera ?? manifestMeta?.camera ?? "",
+    caption: override?.caption ?? manifestMeta?.caption ?? "",
     naturalWidth: img.naturalWidth,
     naturalHeight: img.naturalHeight,
   }));
@@ -107,6 +114,7 @@ export function createPolaroidViewer(elements, options = {}) {
     backDateEl,
     backLocationEl,
     backCaptionEl,
+    backCameraEl,
     titleEl,
   } = elements;
 
@@ -208,13 +216,21 @@ export function createPolaroidViewer(elements, options = {}) {
     }, 2350);
   }
 
-  function applySlideContent(item) {
-    if (!item) return;
-    photoEl.src = item.resolvedSrc || item.src;
-    photoEl.alt = item.title || "Polaroid memory";
+  function getResolvedMeta(item) {
+    const ov = item?.override || null;
+    const mf = item?.manifestMeta || null;
+    const ex = item?.exif || null;
+    return {
+      date: String(ov?.date ?? mf?.date ?? ex?.dateText ?? item?.date ?? "").trim(),
+      location: String(ov?.location ?? mf?.location ?? ex?.location ?? item?.location ?? "").trim(),
+      camera: String(ov?.camera ?? mf?.camera ?? ex?.camera ?? item?.camera ?? "").trim(),
+      caption: String(ov?.caption ?? mf?.caption ?? item?.caption ?? "").trim(),
+    };
+  }
 
-    const dateText = String(item.date || "").trim();
-    const locText = String(item.location || "").trim();
+  function renderBackStamp(item) {
+    if (!item) return;
+    const { date: dateText, location: locText, camera: camText, caption: capText } = getResolvedMeta(item);
     if (backDateEl) backDateEl.textContent = dateText;
     if (backLocationEl) backLocationEl.textContent = locText;
     if (backStampLineEl) {
@@ -223,10 +239,52 @@ export function createPolaroidViewer(elements, options = {}) {
       backStampLineEl.hidden = !(dateText || locText);
     }
     if (backCaptionEl) {
-      backCaptionEl.textContent = item.caption || "";
-      backCaptionEl.hidden = !item.caption;
+      backCaptionEl.textContent = capText;
+      backCaptionEl.hidden = !capText;
     }
+    if (backCameraEl) {
+      backCameraEl.textContent = camText;
+      backCameraEl.hidden = !camText;
+    }
+  }
 
+  function ensureSlideExif(item) {
+    if (!item) return Promise.resolve(null);
+    if (item.exif) return Promise.resolve(item.exif);
+    if (item.exifPromise) return item.exifPromise;
+
+    const src = item.resolvedSrc || item.src;
+    item.exifPromise = (async () => {
+      const parsed = await extractPhotoExif(src);
+      const result = parsed ? { ...parsed } : {};
+      // Resolve manifest GPS coords if live EXIF had none and no manual location override exists
+      if (
+        !result.location &&
+        item.manifestMeta?.gps &&
+        Number.isFinite(item.manifestMeta.gps.lat) &&
+        Number.isFinite(item.manifestMeta.gps.lon)
+      ) {
+        result.location = await resolveLocationFromCoords(
+          item.manifestMeta.gps.lat,
+          item.manifestMeta.gps.lon
+        );
+      }
+      item.exif = result;
+      if (slides[activeIndex] === item) {
+        renderBackStamp(item);
+      }
+      return result;
+    })();
+    return item.exifPromise;
+  }
+
+  function applySlideContent(item) {
+    if (!item) return;
+    photoEl.src = item.resolvedSrc || item.src;
+    photoEl.alt = item.title || "Polaroid memory";
+
+    renderBackStamp(item);
+    ensureSlideExif(item);
     options.onSlideChange?.(item, activeIndex, slides.length);
   }
 
@@ -515,6 +573,7 @@ export function createPolaroidViewer(elements, options = {}) {
     activeIndex = 0;
     setFlipped(false);
     applyCardLooks();
+    await ensureSlideExif(slides[0]);
     applySlideContent(slides[0]);
     showFloatingTitle(slides[0].title || "");
 
@@ -574,6 +633,7 @@ export function createPolaroidViewer(elements, options = {}) {
         avgCpuMs: +avgCpuMs.toFixed(2),
         titleText: titleEl?.textContent || "",
         titleClasses: titleEl ? [...titleEl.classList] : [],
+        backMeta: slides[activeIndex] ? getResolvedMeta(slides[activeIndex]) : null,
       };
     },
   };

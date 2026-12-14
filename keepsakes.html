@@ -113,6 +113,7 @@
         align-items: center;
         justify-content: center;
         padding: 68px 24px 44px;
+        perspective: 1200px;
         transition: opacity 0.28s ease, filter 0.28s ease;
       }
 
@@ -203,7 +204,6 @@
         width: 100%;
         margin-top: -35%;
         aspect-ratio: 320 / 380;
-        perspective: 1100px;
         transform-style: preserve-3d;
       }
 
@@ -232,35 +232,34 @@
         transform: rotateY(180deg);
       }
 
+      .ks-face,
+      .ks-face .ks-charm-svg,
+      .ks-face .ks-star-engraving-wrap,
+      .ks-face .ks-ruby-back-plate {
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+      }
+
       .ks-face {
         position: absolute;
         inset: 0;
-        backface-visibility: hidden;
-        -webkit-backface-visibility: hidden;
-        transform: translateZ(1px);
+        transform-style: preserve-3d;
       }
 
-      .ks-face--back {
-        transform: rotateY(180deg) translateZ(1px);
+      .ks-face--front,
+      .keepsake-front {
+        transform: translateZ(3px);
+      }
+
+      .ks-face--back,
+      .keepsake-back {
+        transform: rotateY(180deg) translateZ(3px);
       }
 
       .ks-charm-svg {
         display: block;
         width: 100%;
         height: 100%;
-      }
-
-      .ks-specular {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-        mix-blend-mode: screen;
-        opacity: 0.88;
-      }
-
-      .ks-specular--back {
-        mix-blend-mode: soft-light;
-        opacity: 0.72;
       }
 
       /* Recessed Frosted Silver Debossed Laser Engraving (`us ♥`) */
@@ -342,6 +341,7 @@
         align-items: center;
         justify-content: flex-start;
         padding-top: clamp(72px, 14vh, 130px);
+        perspective: 1200px;
         touch-action: none;
         opacity: 0;
         transition: opacity 0.22s ease;

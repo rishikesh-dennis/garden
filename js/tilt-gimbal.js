@@ -60,7 +60,8 @@ export function createGyroTracker(options = {}) {
   let destroyed = false;
 
   function sample(beta, gamma, sensor) {
-    const angle = window.screen?.orientation?.angle || window.orientation || 0;
+    const rawAngle = window.screen?.orientation?.angle ?? window.orientation ?? 0;
+    const angle = ((Number(rawAngle) % 360) + 360) % 360;
     // A new sensor or a quarter-turn changes the axes of the neutral pose.
     if (!state.calibrated || source !== sensor || screenAngle !== angle) {
       source = sensor;
@@ -75,7 +76,10 @@ export function createGyroTracker(options = {}) {
     if (roll > 90) roll -= 180;
     if (roll < -90) roll += 180;
 
-    const radians = angle * Math.PI / 180;
+    // Project device Euler deltas onto screen coordinates across portrait (0/180) and landscape (90/270).
+    // Positive screenPitch = top lifted toward viewer (dip top down gives negative screenPitch -> +rawTiltX).
+    // Positive screenRoll = right edge dipped down toward ground -> +rawTiltY (dips right edge -Z / swings downhill right).
+    const radians = (angle * Math.PI) / 180;
     const cos = Math.cos(radians);
     const sin = Math.sin(radians);
     const screenPitch = pitch * cos - roll * sin;

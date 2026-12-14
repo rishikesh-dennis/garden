@@ -156,10 +156,17 @@ function createStarKeychainMarkup(spec, prefix) {
           <stop offset="100%" stop-color="#94a3b8" />
         </radialGradient>
         <linearGradient id="${prefix}-resin-gloss" x1="15%" y1="4%" x2="80%" y2="75%">
-          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.54" />
-          <stop offset="32%" stop-color="#ffffff" stop-opacity="0.14" />
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34" />
+          <stop offset="32%" stop-color="#ffffff" stop-opacity="0.10" />
           <stop offset="56%" stop-color="#ffffff" stop-opacity="0.0" />
-          <stop offset="100%" stop-color="#0f172a" stop-opacity="0.16" />
+          <stop offset="100%" stop-color="#0f172a" stop-opacity="0.14" />
+        </linearGradient>
+        <linearGradient id="${prefix}-front-spec" x1="0%" y1="0%" x2="100%" y2="100%" gradientTransform="rotate(0, 0.5, 0.5)">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="22%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="50%" stop-color="#fffdf9" stop-opacity="0.24" />
+          <stop offset="78%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
         </linearGradient>
         <filter id="${prefix}-sticker-depth" x="-12%" y="-12%" width="124%" height="124%">
           <feDropShadow dx="0" dy="2.5" stdDeviation="2.6" flood-color="#0f172a" flood-opacity="0.44" />
@@ -198,6 +205,10 @@ function createStarKeychainMarkup(spec, prefix) {
         <ellipse cx="144" cy="172" rx="76" ry="38" transform="rotate(-16 144 172)" fill="url(#${prefix}-resin-gloss)" />
         <path d="${innerPath}" fill="none" stroke="rgba(15, 23, 42, 0.56)" stroke-width="5.2" />
       </g>
+      <!-- Smooth feathered specular light sweep clipped strictly inside outer star silhouette -->
+      <g clip-path="url(#${prefix}-star-outer-clip)">
+        <rect class="ks-svg-glare ks-svg-glare--front" x="0" y="70" width="320" height="310" fill="url(#${prefix}-front-spec)" pointer-events="none" />
+      </g>
       <path d="${innerPath}" fill="none" stroke="rgba(255, 255, 255, 0.68)" stroke-width="1.15" />
     </svg>
   `;
@@ -216,6 +227,13 @@ function createStarKeychainMarkup(spec, prefix) {
           <stop offset="38%" stop-color="#cbd5e1" />
           <stop offset="72%" stop-color="#aeb9c7" />
           <stop offset="100%" stop-color="#94a3b8" />
+        </linearGradient>
+        <linearGradient id="${prefix}-back-spec" x1="0%" y1="0%" x2="100%" y2="100%" gradientTransform="rotate(0, 0.5, 0.5)">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="22%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="50%" stop-color="#f8fafc" stop-opacity="0.20" />
+          <stop offset="78%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
         </linearGradient>
         <filter id="${prefix}-bead-blast" x="0%" y="0%" width="100%" height="100%">
           <feTurbulence type="fractalNoise" baseFrequency="0.92" numOctaves="3" seed="11" result="noise" />
@@ -241,6 +259,9 @@ function createStarKeychainMarkup(spec, prefix) {
         </g>
         <path d="${innerPath}" fill="none" stroke="rgba(15, 23, 42, 0.36)" stroke-width="3.2" />
       </g>
+      <g clip-path="url(#${prefix}-star-back-outer-clip)">
+        <rect class="ks-svg-glare ks-svg-glare--back" x="0" y="70" width="320" height="310" fill="url(#${prefix}-back-spec)" pointer-events="none" />
+      </g>
       <path d="${innerPath}" fill="none" stroke="rgba(255, 255, 255, 0.55)" stroke-width="1.0" />
     </svg>
   `;
@@ -248,19 +269,17 @@ function createStarKeychainMarkup(spec, prefix) {
   return {
     hardwareHtml: hardwareSvg,
     frontHtml: `
-      <div class="ks-face ks-face--front">
+      <div class="ks-face ks-face--front keepsake-front">
         ${frontSvg}
-        <div class="ks-specular ks-specular--front" style="-webkit-clip-path: url(#${prefix}-star-outer-clip); clip-path: url(#${prefix}-star-outer-clip);"></div>
       </div>
     `,
     backHtml: `
-      <div class="ks-face ks-face--back">
+      <div class="ks-face ks-face--back keepsake-back">
         ${backSvg}
         <div class="ks-star-engraving-wrap">
           <span class="ks-star-engraving">${engravingText}</span>
           ${subText ? `<span class="ks-star-subtext">${subText}</span>` : ""}
         </div>
-        <div class="ks-specular ks-specular--back" style="-webkit-clip-path: url(#${prefix}-star-outer-clip); clip-path: url(#${prefix}-star-outer-clip);"></div>
       </div>
     `,
   };
@@ -330,22 +349,31 @@ function createRubyHeartMarkup(spec, prefix) {
     { pts: [[160, 212], [146, 224], tableBtm, [174, 224]], fill: "#9f1239", group: "deep" },
   ];
 
+  const hexToRgbTuple = (hex) => {
+    const clean = hex.replace("#", "");
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16),
+    ];
+  };
+
   const facetSvgPolys = facetDefs
-    .map(
-      (f, idx) =>
-        `<polygon class="ruby-facet ruby-facet--${f.group}" data-fidx="${idx}" points="${f.pts
-          .map((p) => p.join(","))
-          .join(" ")}" fill="${f.fill}" stroke="rgba(255, 228, 230, 0.22)" stroke-width="0.85" />`
-    )
+    .map((f, idx) => {
+      const rgb = hexToRgbTuple(f.fill);
+      return `<polygon class="ruby-facet ruby-facet--${f.group}" data-fidx="${idx}" data-r="${rgb[0]}" data-g="${rgb[1]}" data-b="${rgb[2]}" points="${f.pts
+        .map((p) => p.join(","))
+        .join(" ")}" fill="${f.fill}" stroke="${f.fill}" stroke-width="0.65" stroke-linejoin="round" />`;
+    })
     .join("");
 
   const backFacetPolys = facetDefs
-    .map(
-      (f, idx) =>
-        `<polygon class="ruby-facet ruby-facet--${f.group}" data-fidx="${idx}" points="${f.pts
-          .map((p) => p.join(","))
-          .join(" ")}" fill="${f.fill}" opacity="0.88" stroke="rgba(255, 228, 230, 0.16)" stroke-width="0.7" />`
-    )
+    .map((f, idx) => {
+      const rgb = hexToRgbTuple(f.fill);
+      return `<polygon class="ruby-facet ruby-facet--${f.group}" data-fidx="${idx}" data-r="${rgb[0]}" data-g="${rgb[1]}" data-b="${rgb[2]}" points="${f.pts
+        .map((p) => p.join(","))
+        .join(" ")}" fill="${f.fill}" opacity="0.92" stroke="${f.fill}" stroke-width="0.55" stroke-linejoin="round" />`;
+    })
     .join("");
 
   // Fine silver chain V-strands & sculpted teardrop bail clasp
@@ -394,18 +422,23 @@ function createRubyHeartMarkup(spec, prefix) {
           <stop offset="50%" stop-color="#cbd5e1" />
           <stop offset="100%" stop-color="#475569" />
         </linearGradient>
+        <linearGradient id="${prefix}-ruby-front-spec" x1="0%" y1="0%" x2="100%" y2="100%" gradientTransform="rotate(0, 0.5, 0.5)">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="22%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="50%" stop-color="#fff1f2" stop-opacity="0.30" />
+          <stop offset="78%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+        </linearGradient>
       </defs>
 
-      <!-- Soft crimson internal ruby glow aura -->
-      <path d="${heartPath}" fill="#9f1239" opacity="0.32" transform="translate(0, 4) scale(1.03)" style="transform-origin: 160px 200px;" />
-
-      <g clip-path="url(#${prefix}-ruby-clip)">
+      <g clip-path="url(#${prefix}-ruby-clip)" shape-rendering="geometricPrecision">
         <rect x="30" y="75" width="260" height="260" fill="url(#${prefix}-ruby-fire)" />
         ${facetSvgPolys}
         <!-- Sharp crown specular glint on upper-left shoulder -->
-        <polygon points="94,126 116,118 106,144 82,148" fill="#fff1f2" opacity="0.76" />
-        <polygon points="154,182 162,178 166,192 150,192" fill="#ffffff" opacity="0.62" />
-        <path d="${heartPath}" fill="none" stroke="rgba(255, 228, 230, 0.36)" stroke-width="3.2" />
+        <polygon points="94,126 116,118 106,144 82,148" fill="#fff1f2" opacity="0.62" />
+        <polygon points="154,182 162,178 166,192 150,192" fill="#ffffff" opacity="0.52" />
+        <rect class="ks-svg-glare ks-svg-glare--front" x="30" y="75" width="260" height="260" fill="url(#${prefix}-ruby-front-spec)" pointer-events="none" />
+        <path d="${heartPath}" fill="none" stroke="rgba(255, 228, 230, 0.34)" stroke-width="2.6" />
       </g>
 
       <!-- Delicate sterling-silver gemstone setting prongs gripping outer contour -->
@@ -421,10 +454,18 @@ function createRubyHeartMarkup(spec, prefix) {
         <clipPath id="${prefix}-ruby-back-clip">
           <path d="${heartPath}" />
         </clipPath>
+        <linearGradient id="${prefix}-ruby-back-spec" x1="0%" y1="0%" x2="100%" y2="100%" gradientTransform="rotate(0, 0.5, 0.5)">
+          <stop offset="0%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="22%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="50%" stop-color="#ffe4e6" stop-opacity="0.22" />
+          <stop offset="78%" stop-color="#ffffff" stop-opacity="0" />
+          <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+        </linearGradient>
       </defs>
-      <g clip-path="url(#${prefix}-ruby-back-clip)">
+      <g clip-path="url(#${prefix}-ruby-back-clip)" shape-rendering="geometricPrecision">
         <rect x="30" y="75" width="260" height="260" fill="#4c0519" />
         ${backFacetPolys}
+        <rect class="ks-svg-glare ks-svg-glare--back" x="30" y="75" width="260" height="260" fill="url(#${prefix}-ruby-back-spec)" pointer-events="none" />
         <!-- Inner sterling silver openwork bezel basket ring revealing glowing ruby culet -->
         <path d="${heartPath}" fill="none" stroke="url(#${prefix}-prong-silver)" stroke-width="15" />
         <path d="${heartPath}" fill="none" stroke="rgba(15,23,42,0.55)" stroke-width="17.5" stroke-opacity="0.45" />
@@ -440,13 +481,12 @@ function createRubyHeartMarkup(spec, prefix) {
   return {
     hardwareHtml: hardwareSvg,
     frontHtml: `
-      <div class="ks-face ks-face--front">
+      <div class="ks-face ks-face--front keepsake-front">
         ${frontSvg}
-        <div class="ks-specular ks-specular--front" style="-webkit-clip-path: url(#${prefix}-ruby-clip); clip-path: url(#${prefix}-ruby-clip);"></div>
       </div>
     `,
     backHtml: `
-      <div class="ks-face ks-face--back">
+      <div class="ks-face ks-face--back keepsake-back">
         ${backSvg}
         ${
           backEngrave || backSub
@@ -456,7 +496,6 @@ function createRubyHeartMarkup(spec, prefix) {
                </div>`
             : ""
         }
-        <div class="ks-specular ks-specular--back" style="-webkit-clip-path: url(#${prefix}-ruby-back-clip); clip-path: url(#${prefix}-ruby-back-clip);"></div>
       </div>
     `,
   };
@@ -604,28 +643,30 @@ export function createKeepsakesRoom(elements, options = {}) {
         slotBtn,
         floatEl: slotBtn.querySelector(".ks-float-wrap"),
         pivotEl: slotBtn.querySelector(".ks-stage-pivot"),
-        frontSheen: slotBtn.querySelector(".ks-specular--front"),
+        frontGrad: slotBtn.querySelector(`#st-${idx}-front-spec, #st-${idx}-ruby-front-spec`),
         phase: idx * 2.15,
       });
     });
   }
 
-  function applySpecularSweep(el, rotXDeg, rotYDeg, swingRad, maxAlpha, baseAlpha) {
-    if (!el) return;
+  function applySpecularSweep(gradEl, rotXDeg, rotYDeg, swingRad, maxPeak, basePeak) {
+    if (!gradEl) return;
     const ny = clamp(rotYDeg / 26 + swingRad * 0.72, -1.2, 1.2);
     const nx = clamp(rotXDeg / 24, -1.0, 1.0);
     const mag = Math.hypot(nx, ny);
-    const angle = 128 + ny * 32 - nx * 20;
-    const pos = 50 + ny * 38 - nx * 24;
-    const alpha = clamp(baseAlpha + mag * maxAlpha, baseAlpha * 0.85, baseAlpha + maxAlpha * 1.15);
+    const rotDeg = ny * 26 - nx * 16;
+    const shift = clamp(ny * 18 - nx * 12, -22, 22);
+    const center = 50 + shift;
+    const peak = clamp(basePeak + mag * maxPeak, 0.08, 0.36);
 
-    el.style.background = `linear-gradient(${angle.toFixed(1)}deg, rgba(255,255,255,0) ${(pos - 26).toFixed(
-      1
-    )}%, rgba(255,250,245,${(alpha * 0.44).toFixed(3)}) ${(pos - 6).toFixed(
-      1
-    )}%, rgba(255,255,255,${alpha.toFixed(3)}) ${pos.toFixed(1)}%, rgba(255,250,245,${(
-      alpha * 0.36
-    ).toFixed(3)}) ${(pos + 7).toFixed(1)}%, rgba(255,255,255,0) ${(pos + 28).toFixed(1)}%)`;
+    gradEl.setAttribute("gradientTransform", `rotate(${rotDeg.toFixed(1)}, 0.5, 0.5)`);
+    const stops = gradEl.children;
+    if (stops.length >= 5) {
+      stops[1].setAttribute("offset", `${clamp(center - 24, 2, 70).toFixed(1)}%`);
+      stops[2].setAttribute("offset", `${clamp(center, 15, 85).toFixed(1)}%`);
+      stops[2].setAttribute("stop-opacity", peak.toFixed(3));
+      stops[3].setAttribute("offset", `${clamp(center + 24, 30, 98).toFixed(1)}%`);
+    }
   }
 
   function updateRubyFacets(rootEl, rotXDeg, rotYDeg, swingRad) {
@@ -638,8 +679,13 @@ export function createKeepsakesRoom(elements, options = {}) {
       const fIdx = Number(f.dataset.fidx || i);
       const isLeftSide = fIdx < 6 || fIdx === 12 || fIdx === 14 || fIdx === 16 || fIdx === 18;
       const sideBias = isLeftSide ? -lightX : lightX;
-      const fire = clamp(0.76 + sideBias * 0.34 + lightY * 0.16, 0.42, 1.25);
-      f.style.filter = `brightness(${fire.toFixed(3)})`;
+      const fire = clamp(0.84 + sideBias * 0.30 + lightY * 0.14, 0.48, 1.22);
+      const r = clamp(Math.round(Number(f.dataset.r || 180) * fire), 0, 255);
+      const g = clamp(Math.round(Number(f.dataset.g || 20) * fire), 0, 255);
+      const b = clamp(Math.round(Number(f.dataset.b || 60) * fire), 0, 255);
+      const rgb = `rgb(${r},${g},${b})`;
+      f.setAttribute("fill", rgb);
+      f.setAttribute("stroke", rgb);
     }
   }
 
@@ -669,8 +715,8 @@ export function createKeepsakesRoom(elements, options = {}) {
       gimbalEl: pendulumPivot.querySelector(".ks-fg-gimbal"),
       flipCardEl: pendulumPivot.querySelector(".ks-flip-card--fg"),
       bailPinEl: pendulumPivot.querySelector(".ks-bail-pin"),
-      frontSheen: pendulumPivot.querySelector(".ks-specular--front"),
-      backSheen: pendulumPivot.querySelector(".ks-specular--back"),
+      frontGrad: pendulumPivot.querySelector("#fg-front-spec, #fg-ruby-front-spec"),
+      backGrad: pendulumPivot.querySelector("#fg-back-spec, #fg-ruby-back-spec"),
     };
   }
 
@@ -851,7 +897,8 @@ export function createKeepsakesRoom(elements, options = {}) {
       for (let i = 0; i < stageRefs.length; i++) {
         const ref = stageRefs[i];
         const bobY = Math.sin(elapsed * 1.15 + ref.phase) * 7.5;
-        const swayDeg = Math.sin(elapsed * 0.78 + ref.phase) * 2.1 + gyroState.tiltY * 0.14;
+        // Tilt phone right (tiltY > 0) -> negative CSS rotateZ leans bottom of hanging keepsake downhill RIGHT
+        const swayDeg = Math.sin(elapsed * 0.78 + ref.phase) * 2.0 - gyroState.tiltY * 0.34;
         if (ref.floatEl) {
           ref.floatEl.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0)`;
         }
@@ -863,12 +910,12 @@ export function createKeepsakesRoom(elements, options = {}) {
         }
         const lightShift = Math.sin(elapsed * 0.9 + ref.phase) * 0.35;
         applySpecularSweep(
-          ref.frontSheen,
+          ref.frontGrad,
           Math.cos(elapsed * 0.72 + ref.phase) * 4 + gyroState.tiltX * 0.4,
           Math.sin(elapsed * 0.64 + ref.phase) * 6 + gyroState.tiltY * 0.4,
           lightShift,
-          0.32,
-          0.16
+          0.16,
+          0.12
         );
         if (ref.id === "ruby-necklace") {
           updateRubyFacets(ref.slotBtn, gyroState.tiltX * 0.4, gyroState.tiltY * 0.4, lightShift);
@@ -877,8 +924,9 @@ export function createKeepsakesRoom(elements, options = {}) {
       return;
     }
 
-    // 2. Foreground coupled damped pendulum + gyro gravity + 3D tilt gimbal
-    const gravityTargetRad = clamp((-gyroState.tiltY * Math.PI) / 180, -0.78, 0.78);
+    // 2. Foreground coupled damped pendulum + downhill gravity + 3D tilt gimbal
+    // Positive gyroState.tiltY (right edge dipped down) -> positive gravityTargetRad -> negative CSS rotateZ -> swings RIGHT
+    const gravityTargetRad = clamp((gyroState.tiltY * 1.35 * Math.PI) / 180, -0.73, 0.73);
 
     if (drag.active) {
       // Tight tracking toward dragged pendulum angle
@@ -923,14 +971,14 @@ export function createKeepsakesRoom(elements, options = {}) {
       )}deg) scale(${gimbal.scale.toFixed(4)})`;
 
       const swingSweep = pendulum.theta + pendulum.subTheta * 0.6;
-      applySpecularSweep(fgEls.frontSheen, gimbal.curX, gimbal.curY, swingSweep, 0.36, 0.18);
+      applySpecularSweep(fgEls.frontGrad, gimbal.curX, gimbal.curY, swingSweep, 0.18, 0.14);
       applySpecularSweep(
-        fgEls.backSheen,
+        fgEls.backGrad,
         gimbal.curX,
         gimbal.curY,
         isFlipped ? -swingSweep : swingSweep,
-        0.30,
-        0.13
+        0.15,
+        0.10
       );
 
       if (activeId === "ruby-necklace") {
@@ -1141,17 +1189,23 @@ export function createKeepsakesRoom(elements, options = {}) {
       pendulum.theta = clamp((angleDeg * Math.PI) / 180, -MAX_PENDULUM_RAD, MAX_PENDULUM_RAD);
       pendulum.omega = initOmega;
     },
-    getState: () => ({
-      mode,
-      activeId,
-      isFlipped,
-      thetaDeg: +((pendulum.theta * 180) / Math.PI).toFixed(2),
-      omega: +pendulum.omega.toFixed(3),
-      subThetaDeg: +((pendulum.subTheta * 180) / Math.PI).toFixed(2),
-      tiltX: +gimbal.curX.toFixed(2),
-      tiltY: +gimbal.curY.toFixed(2),
-      avgCpuMs: +avgCpuMs.toFixed(2),
-      gyroEnabled: gyro.getState().enabled,
-    }),
+    getState: () => {
+      const mountR = inspectMountEl?.getBoundingClientRect();
+      const cardR = fgEls?.flipCardEl?.getBoundingClientRect();
+      return {
+        mode,
+        activeId,
+        isFlipped,
+        thetaDeg: +((pendulum.theta * 180) / Math.PI).toFixed(2),
+        omega: +pendulum.omega.toFixed(3),
+        subThetaDeg: +((pendulum.subTheta * 180) / Math.PI).toFixed(2),
+        tiltX: +gimbal.curX.toFixed(2),
+        tiltY: +gimbal.curY.toFixed(2),
+        pivotCenterX: mountR ? Math.round(mountR.left + mountR.width * 0.5) : null,
+        bottomCenterX: cardR ? Math.round(cardR.left + cardR.width * 0.5) : null,
+        avgCpuMs: +avgCpuMs.toFixed(2),
+        gyroEnabled: gyro.getState().enabled,
+      };
+    },
   };
 }
