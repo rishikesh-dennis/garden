@@ -2726,6 +2726,12 @@ function createLocket(canvas, config, notes, paintShell) {
       else window.location.href = "letters.html";
       return;
     }
+    if (item.id === "keepsakes") {
+      gardenEntering = true;
+      if (window.navigateWithFade) window.navigateWithFade("keepsakes.html");
+      else window.location.href = "keepsakes.html";
+      return;
+    }
     showPortal(item);
   }
   canvas.addEventListener("pointermove", move, options);
