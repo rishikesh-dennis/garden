@@ -1,13 +1,13 @@
 // Living ASCII Portrait Engine — Portrait-to-ASCII sampler, sky suppression,
 // cascading rain materialization, ambient micro-shimmer, and cursor/touch spring physics.
 
-export const PORTRAITS_DATA = [
-  {
+import { discoverFolderPhotos, loadImageElement } from "./photo-discovery.js";
+
+export const PORTRAIT_OVERRIDES = {
+  1: {
     id: "us-1",
     key: "us4ever",
     aliases: ["us"],
-    src: "assets/memory-1.jpg",
-    fallbackSrcs: ["assets/memory-1.jpeg", "assets/memory-1.jpg.jpeg", "assets/memory-1.png", "assets/memory-1.webp"],
     title: "memory 01",
     caption: "you & me",
     contrast: 1.14,
@@ -18,12 +18,9 @@ export const PORTRAITS_DATA = [
     focalX: 0.52,
     focalY: 0.44,
   },
-  {
+  2: {
     id: "us-2",
     key: "us4ever",
-    src: "assets/memory-2.jpg",
-    fallbackSrcs: ["assets/memory-2.jpeg", "assets/memory-2.jpg.jpeg", "assets/memory-2.png", "assets/memory-2.webp"],
-    optional: true,
     title: "memory 02",
     caption: "you & me",
     contrast: 1.14,
@@ -33,6 +30,20 @@ export const PORTRAITS_DATA = [
     skySuppression: 0.45,
     focalX: 0.50,
     focalY: 0.45,
+  },
+};
+
+export const PORTRAITS_DATA = [
+  {
+    ...PORTRAIT_OVERRIDES[1],
+    src: "assets/ascii/1.jpg",
+    fallbackSrcs: ["assets/ascii/1.jpeg", "assets/ascii/1.jpg.jpeg", "assets/ascii/1.png", "assets/ascii/1.webp"],
+  },
+  {
+    ...PORTRAIT_OVERRIDES[2],
+    src: "assets/ascii/2.jpg",
+    fallbackSrcs: ["assets/ascii/2.jpeg", "assets/ascii/2.jpg.jpeg", "assets/ascii/2.png", "assets/ascii/2.webp"],
+    optional: true,
   },
 ];
 
@@ -203,6 +214,8 @@ export function createAsciiPortrait(canvas, options = {}) {
   let catalog = Array.isArray(options.portraits) && options.portraits.length
     ? options.portraits.map((p) => ({ ...p }))
     : PORTRAITS_DATA.map((p) => ({ ...p }));
+  const usesAutoDiscovery = !(Array.isArray(options.portraits) && options.portraits.length);
+  let discoveredPromise = null;
   let portraits = [];
   let currentIndex = 0;
   let requestedIndex = 0;
@@ -627,37 +640,36 @@ export function createAsciiPortrait(canvas, options = {}) {
     return [spec.src, ...(spec.fallbackSrcs ?? []), spec.fallbackSrc].filter(Boolean);
   }
 
-  // Static directory listings let us discover alternate formats without requesting missing files.
-  async function discoverAssets() {
-    try {
-      const directory = new URL("assets/", document.baseURI);
-      const response = await fetch(directory, { cache: "no-store" });
-      if (!response.ok) return null;
-      const index = new DOMParser().parseFromString(await response.text(), "text/html");
-      const files = new Set();
-      for (const a of index.querySelectorAll("a[href]")) {
-        const file = new URL(a.getAttribute("href"), response.url || directory);
-        if (file.href.startsWith(directory.href) && !file.pathname.endsWith("/")) files.add(file.href);
-      }
-      return (files.size || /directory listing|index of/i.test(index.title)) ? files : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function loadImageObject(src) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = src;
-    });
+  async function ensureCatalogDiscovered() {
+    if (!usesAutoDiscovery) return catalog;
+    if (discoveredPromise) return discoveredPromise;
+    discoveredPromise = (async () => {
+      const found = await discoverFolderPhotos("assets/ascii/", { overrides: PORTRAIT_OVERRIDES });
+      if (!found.length) return catalog;
+      catalog = found.map(({ numIndex, src, img, override, manifestMeta }) => ({
+        id: override?.id || manifestMeta?.id || `us-${numIndex}`,
+        key: override?.key || manifestMeta?.key || "us4ever",
+        aliases: override?.aliases || manifestMeta?.aliases,
+        src,
+        _imageElement: img,
+        title: manifestMeta?.title ?? override?.title ?? `memory ${String(numIndex).padStart(2, "0")}`,
+        caption: manifestMeta?.caption ?? override?.caption ?? "you & me",
+        contrast: manifestMeta?.contrast ?? override?.contrast ?? 1.16,
+        brightness: manifestMeta?.brightness ?? override?.brightness ?? 1.02,
+        gamma: manifestMeta?.gamma ?? override?.gamma ?? 0.94,
+        sharpness: manifestMeta?.sharpness ?? override?.sharpness ?? 0.88,
+        skySuppression: manifestMeta?.skySuppression ?? override?.skySuppression ?? 0.55,
+        focalX: manifestMeta?.focalX ?? override?.focalX ?? 0.50,
+        focalY: manifestMeta?.focalY ?? override?.focalY ?? 0.44,
+      }));
+      return catalog;
+    })();
+    return discoveredPromise;
   }
 
   async function loadFirstImage(sources) {
     for (const src of sources) {
-      const image = await loadImageObject(src);
+      const image = await loadImageElement(src);
       if (image) return image;
     }
     return null;
@@ -667,13 +679,9 @@ export function createAsciiPortrait(canvas, options = {}) {
     const request = ++albumRequest;
     ++portraitRequest;
     const selected = list[((startIndex % list.length) + list.length) % list.length];
-    const localAsset = spec => spec.src?.startsWith("assets/");
-    const files = list.some(localAsset) ? await discoverAssets() : null;
     const available = await Promise.all(list.map(async spec => {
-      if (!localAsset(spec) || spec._imageElement) return spec;
-      let sources = candidateSources(spec);
-      if (files) sources = sources.filter(src => files.has(new URL(src, document.baseURI).href));
-      else if (spec.optional) return null;
+      if (spec._imageElement) return spec;
+      const sources = candidateSources(spec);
       const image = await loadFirstImage(sources);
       if (!image) return null;
       spec._imageElement = image;
@@ -1066,16 +1074,20 @@ export function createAsciiPortrait(canvas, options = {}) {
     pointer.movedAt = -Infinity;
   }
 
-  function start() {
+  async function start() {
     if (running) return;
     running = true;
     lastTimestamp = 0;
+    rafId = requestAnimationFrame(frame);
     if (portraits.length) {
       activatePortrait(currentIndex, { replayIntro: fixedTime === null });
-    } else if (!loadByKey(options.initialKey)) {
+      return;
+    }
+    await ensureCatalogDiscovered();
+    if (!running) return;
+    if (!loadByKey(options.initialKey, { replayIntro: fixedTime === null })) {
       openAlbum(catalog, { replayIntro: fixedTime === null });
     }
-    rafId = requestAnimationFrame(frame);
   }
 
   function stop() {
@@ -1132,18 +1144,19 @@ export function createAsciiPortrait(canvas, options = {}) {
     activatePortrait(portraits.length - 1, { replayIntro: true });
   }
 
-  function loadByKey(key) {
+  function loadByKey(key, opts = {}) {
     if (!key) return false;
+    const replayIntro = opts.replayIntro !== false;
     const needle = String(key).trim().toLowerCase();
     const match = catalog.find(p => p.key?.toLowerCase() === needle || p.aliases?.includes(needle));
     if (match) {
       const albumKey = match.key?.toLowerCase();
-      openAlbum(albumKey ? catalog.filter(p => p.key?.toLowerCase() === albumKey) : [match]);
+      openAlbum(albumKey ? catalog.filter(p => p.key?.toLowerCase() === albumKey) : [match], { replayIntro });
       return true;
     }
     const index = catalog.findIndex(p => p.id?.toLowerCase() === needle);
     if (index < 0) return false;
-    openAlbum(catalog, { startIndex: index });
+    openAlbum(catalog, { startIndex: index, replayIntro });
     return true;
   }
 

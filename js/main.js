@@ -1,6 +1,8 @@
 import {
   createFlora,
   FLOWER_MODES,
+  LILY_VARIANTS,
+  isLilyMode,
   CARNATION_VARIANTS,
   isCarnationMode,
   ROSE_VARIANTS,
@@ -644,8 +646,10 @@ const frozenTime =
     : null;
 
 const switcherButtons = [];
+const lilyColorButtons = [];
 const carnationColorButtons = [];
 const roseColorButtons = [];
+let lastLilyVariant = LILY_VARIANTS[0].id;
 let lastCarnationVariant = CARNATION_VARIANTS[0].id;
 let lastRoseVariant = ROSE_VARIANTS[0].id;
 let subtitleTimer = 0;
@@ -655,6 +659,7 @@ let pendingModeId = null;
 
 function findModeSpec(modeId) {
   return (
+    LILY_VARIANTS.find((v) => v.id === modeId) ||
     CARNATION_VARIANTS.find((v) => v.id === modeId) ||
     ROSE_VARIANTS.find((v) => v.id === modeId) ||
     FLOWER_MODES.find((m) => m.id === modeId) ||
@@ -703,20 +708,31 @@ function showSubtitle(text, fadeDelayMs = 0) {
 }
 
 function syncSwitcherUI(activeId, { immediate = false } = {}) {
+  const inLilies = isLilyMode(activeId);
   const inCarnations = isCarnationMode(activeId);
   const inRoses = isRoseMode(activeId);
-  const showColorBar = inCarnations || inRoses;
+  const showColorBar = inLilies || inCarnations || inRoses;
 
-  if (inCarnations) {
+  if (inLilies) {
+    lastLilyVariant = activeId;
+  } else if (inCarnations) {
     lastCarnationVariant = activeId;
   } else if (inRoses) {
     lastRoseVariant = activeId;
   }
-  const topActiveId = inCarnations ? "carnations" : inRoses ? "roses" : activeId;
+  const topActiveId = inLilies ? "lilies" : inCarnations ? "carnations" : inRoses ? "roses" : activeId;
 
   for (let i = 0; i < switcherButtons.length; i++) {
     const btn = switcherButtons[i];
     const isActive = btn.dataset.mode === topActiveId;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  }
+
+  for (let i = 0; i < lilyColorButtons.length; i++) {
+    const btn = lilyColorButtons[i];
+    btn.hidden = !inLilies;
+    const isActive = inLilies && btn.dataset.mode === activeId;
     btn.classList.toggle("is-active", isActive);
     btn.setAttribute("aria-pressed", isActive ? "true" : "false");
   }
@@ -740,7 +756,7 @@ function syncSwitcherUI(activeId, { immediate = false } = {}) {
   if (colorSwitcherEl) {
     colorSwitcherEl.setAttribute(
       "aria-label",
-      inRoses ? "Rose color selector" : "Carnation color selector"
+      inLilies ? "Lily color selector" : inRoses ? "Rose color selector" : "Carnation color selector"
     );
   }
 
@@ -767,6 +783,10 @@ function applyModeAndReplay(modeId) {
 
 function selectSpecies(modeId) {
   const current = pendingModeId || (flora.getMode ? flora.getMode() : null);
+  if (modeId === "lilies") {
+    selectFlowerMode(isLilyMode(current) ? current : lastLilyVariant);
+    return;
+  }
   if (modeId === "carnations") {
     selectFlowerMode(isCarnationMode(current) ? current : lastCarnationVariant);
     return;
@@ -893,11 +913,12 @@ if (switcherEl) {
         targetList.push(btn);
       }
     };
+    addVariantButtons(LILY_VARIANTS, lilyColorButtons);
     addVariantButtons(CARNATION_VARIANTS, carnationColorButtons);
     addVariantButtons(ROSE_VARIANTS, roseColorButtons);
   }
 
-  const allValidModes = [...FLOWER_MODES, ...CARNATION_VARIANTS, ...ROSE_VARIANTS];
+  const allValidModes = [...FLOWER_MODES, ...LILY_VARIANTS, ...CARNATION_VARIANTS, ...ROSE_VARIANTS];
   const initialMode =
     modeParam && allValidModes.some((m) => m.id === modeParam)
       ? modeParam

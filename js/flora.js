@@ -60,6 +60,50 @@ export const FLOWER_REGISTRY = [
   { ...BOUQUET_META, layoutProfile: BOUQUET_LAYOUT, createScene: createBouquetScene },
 ];
 
+export const LILY_VARIANTS = [
+  {
+    ...LILY_META,
+    buttonLabel: "[ white ]",
+    accent: "white",
+    layoutProfile: LILY_LAYOUT,
+    createScene: (eng) => createLiliesScene(eng, "white"),
+  },
+  {
+    id: "lilies-pink",
+    label: "[ pink ]",
+    buttonLabel: "[ pink ]",
+    accent: "pink",
+    subtitle: "Lilium Orientalis — Rose Stargazer",
+    title: "Garden Gift — Rose-Pink Stargazer Lilies",
+    layoutProfile: LILY_LAYOUT,
+    createScene: (eng) => createLiliesScene(eng, "pink"),
+  },
+  {
+    id: "lilies-gold",
+    label: "[ gold ]",
+    buttonLabel: "[ gold ]",
+    accent: "gold",
+    subtitle: "Lilium Asiaticum — Golden Amber",
+    title: "Garden Gift — Golden-Amber Lilies",
+    layoutProfile: LILY_LAYOUT,
+    createScene: (eng) => createLiliesScene(eng, "gold"),
+  },
+  {
+    id: "lilies-bouquet",
+    label: "[ all ]",
+    buttonLabel: "[ all ]",
+    accent: "all",
+    subtitle: "Lilium — Mixed Bouquet",
+    title: "Garden Gift — Mixed Lilies Bouquet",
+    layoutProfile: LILY_LAYOUT,
+    createScene: (eng) => createLiliesScene(eng, "bouquet"),
+  },
+];
+
+export function isLilyMode(modeId) {
+  return LILY_VARIANTS.some((v) => v.id === modeId);
+}
+
 export const CARNATION_VARIANTS = [
   { ...CARN_META, buttonLabel: "[ pink ]", accent: "pink", layoutProfile: CARN_LAYOUT, createScene: createCarnationsScene },
   { ...CARN_RED_META, buttonLabel: "[ red ]", accent: "red", layoutProfile: CARN_RED_LAYOUT, createScene: createRedCarnationsScene },
@@ -91,6 +135,7 @@ export const FLOWER_MODES = FLOWER_REGISTRY.map(({ id, label, subtitle, title })
 
 export const ALL_FLOWER_MODES = [
   ...FLOWER_REGISTRY,
+  ...LILY_VARIANTS.filter((v) => v.id !== LILY_META.id),
   ...CARNATION_VARIANTS.filter((v) => v.id !== CARN_META.id),
   ...ROSE_VARIANTS.filter((v) => v.id !== ROSE_META.id),
 ];

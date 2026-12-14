@@ -2720,6 +2720,12 @@ function createLocket(canvas, config, notes, paintShell) {
       enterGarden();
       return;
     }
+    if (item.id === "letters") {
+      gardenEntering = true;
+      if (window.navigateWithFade) window.navigateWithFade("letters.html");
+      else window.location.href = "letters.html";
+      return;
+    }
     showPortal(item);
   }
   canvas.addEventListener("pointermove", move, options);

@@ -1,93 +1,109 @@
 // Floating 3D Polaroid Collectible Viewer Module
-// Edit POLAROIDS_DATA below to add, reorder, or customize photos, titles, dates, and locations.
+// Auto-discovers photos inside assets/polaroids/ (1..200 or manifest.json) while honoring
+// optional per-number overrides below for titles, dates, and locations.
 
-export const POLAROIDS_DATA = [
-  {
+import { discoverFolderPhotos, loadImageElement, IMAGE_EXTENSIONS } from "./photo-discovery.js";
+import { clamp, createGyroTracker, createSpringGimbal } from "./tilt-gimbal.js";
+
+export const POLAROID_OVERRIDES = {
+  1: {
     id: "polaroid-1",
-    src: "assets/memory-1.jpg",
     title: "golden hour with you",
     date: "2026 · 10 · 14",
     location: "mangalore",
   },
-  {
+  2: {
     id: "polaroid-2",
-    src: "assets/memory-2.jpg",
     title: "my favorite place",
     date: "2026 · 11 · 02",
     location: "vellore",
   },
+};
+
+export const POLAROIDS_DATA = [
+  {
+    ...POLAROID_OVERRIDES[1],
+    src: "assets/polaroids/1.jpg",
+  },
+  {
+    ...POLAROID_OVERRIDES[2],
+    src: "assets/polaroids/2.jpg",
+  },
 ];
-
-const FALLBACK_EXTS = [".jpg", ".jpeg", ".jpg.jpeg", ".png", ".webp"];
-
-function clamp(v, lo, hi) {
-  return v < lo ? lo : v > hi ? hi : v;
-}
 
 function buildCandidateUrls(src) {
   const clean = String(src || "").trim();
   if (!clean) return [];
   const stripped = clean.replace(/\.(?:jpg\.jpeg|jpe?g|png|webp)$/i, "");
   const list = [clean];
-  for (const ext of FALLBACK_EXTS) {
+  for (const ext of IMAGE_EXTENSIONS) {
     const candidate = stripped + ext;
-    if (!list.includes(candidate)) {
-      list.push(candidate);
-    }
+    if (!list.includes(candidate)) list.push(candidate);
   }
   return list;
 }
 
-function probeFirstImage(candidates) {
-  return new Promise((resolve) => {
-    let idx = 0;
-    const tryNext = () => {
-      if (idx >= candidates.length) {
-        resolve(null);
-        return;
-      }
-      const url = candidates[idx++];
-      const img = new Image();
-      img.onload = () => resolve({ url, width: img.naturalWidth, height: img.naturalHeight });
-      img.onerror = tryNext;
-      img.src = url;
-    };
-    tryNext();
-  });
-}
-
-export async function resolvePolaroidsList(entries = POLAROIDS_DATA) {
+async function resolveExplicitEntries(entries) {
   const results = await Promise.all(
     entries.map(async (item) => {
-      const resolved = await probeFirstImage(buildCandidateUrls(item.src));
-      if (!resolved) return null;
-      return {
-        ...item,
-        resolvedSrc: resolved.url,
-        naturalWidth: resolved.width,
-        naturalHeight: resolved.height,
-      };
+      for (const url of buildCandidateUrls(item.src)) {
+        const img = await loadImageElement(url);
+        if (img) {
+          return {
+            ...item,
+            resolvedSrc: url,
+            naturalWidth: img.naturalWidth,
+            naturalHeight: img.naturalHeight,
+          };
+        }
+      }
+      return null;
     })
   );
   return results.filter(Boolean);
 }
 
+export async function resolvePolaroidsList(entries = null) {
+  if (Array.isArray(entries) && entries.length) {
+    return resolveExplicitEntries(entries);
+  }
+
+  const found = await discoverFolderPhotos("assets/polaroids/", { overrides: POLAROID_OVERRIDES });
+  if (!found.length) {
+    return resolveExplicitEntries(POLAROIDS_DATA);
+  }
+
+  return found.map(({ numIndex, src, img, override, manifestMeta }) => ({
+    id: manifestMeta?.id || override?.id || `polaroid-${numIndex}`,
+    src,
+    resolvedSrc: src,
+    title: manifestMeta?.title ?? override?.title ?? "",
+    date: manifestMeta?.date ?? override?.date ?? "",
+    location: manifestMeta?.location ?? override?.location ?? "",
+    caption: manifestMeta?.caption ?? override?.caption ?? "",
+    naturalWidth: img.naturalWidth,
+    naturalHeight: img.naturalHeight,
+  }));
+}
+
 /**
  * Interactive 3D Collectible Polaroid Controller
- * Handles idle float physics, drag/touchpad spring-damper 3D tilt, mobile gyroscope tilt,
- * specular sheen updates, 180-deg flip state, film look modes, and smooth card transitions.
+ * Separates #polaroid-slide-wrap (slide swap transitions), #polaroid-gimbal (60-120Hz spring-damper
+ * tilt & low-pass filtered gyro), and #polaroid-card (180-deg flip animation).
  */
 export function createPolaroidViewer(elements, options = {}) {
   const {
     stageEl,
-    slideEl,
-    floatEl,
-    flipperEl,
+    slideWrapEl,
+    gimbalEl,
+    cardEl,
     cardFrontEl,
     cardBackEl,
     photoEl,
     sheenEl,
+    backSheenEl,
     shadowEl,
+    backStampLineEl,
     backDateEl,
     backLocationEl,
     backCaptionEl,
@@ -97,25 +113,32 @@ export function createPolaroidViewer(elements, options = {}) {
   let slides = [];
   let activeIndex = 0;
   let isFlipped = false;
-  let colorMode = "colour"; // "colour" | "bw"
-  let isVintage = false;
+  let filmLook = "colour"; // "colour" | "bw" | "vintage"
   let isTransitioning = false;
   let transitionTimer = 0;
   let titleShowTimer = 0;
   let titleHideTimer = 0;
 
-  // 3D spring-damper tilt state (in degrees)
   const MAX_TILT = 24;
-  let targetTiltX = 0;
-  let targetTiltY = 0;
-  let curTiltX = 0;
-  let curTiltY = 0;
-  let velTiltX = 0;
-  let velTiltY = 0;
-  let grabScale = 1;
-  let targetScale = 1;
+  const gimbal = createSpringGimbal({
+    maxTiltX: MAX_TILT,
+    maxTiltY: MAX_TILT,
+    dragStiffness: 205,
+    dragDamping: 19,
+    restStiffness: 118,
+    restDamping: 14,
+  });
 
-  // Drag / hover / swipe tracking
+  const gyro = createGyroTracker({
+    maxTiltX: 18,
+    maxTiltY: 18,
+    gainX: 0.4,
+    gainY: 0.45,
+    smoothingHz: 9.0,
+    onStateChange: (enabled) => options.onGyroChange?.(enabled),
+  });
+
+  // Pointer drag / flick inertia / hover micro-tilt state
   const drag = {
     active: false,
     pointerId: null,
@@ -123,32 +146,21 @@ export function createPolaroidViewer(elements, options = {}) {
     startY: 0,
     lastX: 0,
     lastY: 0,
+    lastMoveTime: 0,
+    velTiltX: 0,
+    velTiltY: 0,
     anchorTiltX: 0,
     anchorTiltY: 0,
+    targetTiltX: 0,
+    targetTiltY: 0,
     totalTravel: 0,
     startTime: 0,
-    isHorizontalFlick: false,
     lastTapAt: 0,
   };
 
-  // Hover micro-tilt when not dragging
   let hoverTiltX = 0;
   let hoverTiltY = 0;
   let hoverActive = false;
-
-  // Device gyroscope tilt (calibrated around first resting orientation)
-  const gyro = {
-    supported: typeof window !== "undefined" && "DeviceOrientationEvent" in window,
-    needsPermission:
-      typeof DeviceOrientationEvent !== "undefined" &&
-      typeof DeviceOrientationEvent.requestPermission === "function",
-    enabled: false,
-    calibrated: false,
-    baseBeta: 0,
-    baseGamma: 0,
-    tiltX: 0,
-    tiltY: 0,
-  };
 
   let running = false;
   let rafId = 0;
@@ -157,10 +169,15 @@ export function createPolaroidViewer(elements, options = {}) {
   let avgCpuMs = 0;
 
   function applyCardLooks() {
-    if (!slideEl || !cardFrontEl || !cardBackEl) return;
-    slideEl.classList.toggle("is-bw", colorMode === "bw");
-    slideEl.classList.toggle("is-vintage", isVintage);
-    options.onLookChange?.({ colorMode, isVintage, isFlipped });
+    if (!slideWrapEl || !cardFrontEl || !cardBackEl) return;
+    slideWrapEl.classList.toggle("is-bw", filmLook === "bw");
+    slideWrapEl.classList.toggle("is-vintage", filmLook === "vintage");
+    options.onLookChange?.({
+      filmLook,
+      colorMode: filmLook === "bw" ? "bw" : "colour",
+      isVintage: filmLook === "vintage",
+      isFlipped,
+    });
   }
 
   function showFloatingTitle(text) {
@@ -188,7 +205,6 @@ export function createPolaroidViewer(elements, options = {}) {
       titleEl.classList.add("is-visible");
     }, 60);
 
-    // Smooth auto-vanish matching flower subtitles (~2.8s total arc)
     titleHideTimer = window.setTimeout(() => {
       titleHideTimer = 0;
       titleEl.classList.remove("is-visible");
@@ -201,8 +217,15 @@ export function createPolaroidViewer(elements, options = {}) {
     photoEl.src = item.resolvedSrc || item.src;
     photoEl.alt = item.title || "Polaroid memory";
 
-    if (backDateEl) backDateEl.textContent = item.date || "";
-    if (backLocationEl) backLocationEl.textContent = item.location || "";
+    const dateText = String(item.date || "").trim();
+    const locText = String(item.location || "").trim();
+    if (backDateEl) backDateEl.textContent = dateText;
+    if (backLocationEl) backLocationEl.textContent = locText;
+    if (backStampLineEl) {
+      const sep = backStampLineEl.querySelector(".stamp-sep");
+      if (sep) sep.hidden = !(dateText && locText);
+      backStampLineEl.hidden = !(dateText || locText);
+    }
     if (backCaptionEl) {
       backCaptionEl.textContent = item.caption || "";
       backCaptionEl.hidden = !item.caption;
@@ -213,24 +236,26 @@ export function createPolaroidViewer(elements, options = {}) {
 
   function setFlipped(nextFlipped) {
     isFlipped = Boolean(nextFlipped);
-    if (flipperEl) {
-      flipperEl.classList.toggle("is-flipped", isFlipped);
-      flipperEl.setAttribute("aria-pressed", isFlipped ? "true" : "false");
+    if (cardEl) {
+      cardEl.classList.toggle("is-flipped", isFlipped);
+      cardEl.setAttribute("aria-pressed", isFlipped ? "true" : "false");
     }
-    options.onLookChange?.({ colorMode, isVintage, isFlipped });
+    options.onLookChange?.({
+      filmLook,
+      colorMode: filmLook === "bw" ? "bw" : "colour",
+      isVintage: filmLook === "vintage",
+      isFlipped,
+    });
   }
 
   function toggleFlip() {
     setFlipped(!isFlipped);
   }
 
-  function setColorMode(mode) {
-    colorMode = mode === "bw" ? "bw" : "colour";
-    applyCardLooks();
-  }
-
-  function toggleVintage(force) {
-    isVintage = typeof force === "boolean" ? force : !isVintage;
+  function setFilmLook(look) {
+    if (look === "bw" || look === "b&w") filmLook = "bw";
+    else if (look === "vintage") filmLook = "vintage";
+    else filmLook = "colour";
     applyCardLooks();
   }
 
@@ -242,28 +267,23 @@ export function createPolaroidViewer(elements, options = {}) {
 
     if (transitionTimer) clearTimeout(transitionTimer);
 
-    // Slide out cleanly in opposite direction
-    slideEl.classList.remove("is-entering-left", "is-entering-right");
-    slideEl.classList.add(dir > 0 ? "is-exiting-left" : "is-exiting-right");
+    slideWrapEl.classList.remove("is-entering-left", "is-entering-right");
+    slideWrapEl.classList.add(dir > 0 ? "is-exiting-left" : "is-exiting-right");
 
     transitionTimer = window.setTimeout(() => {
       activeIndex = nextIdx;
       setFlipped(false);
-      // Reset tilts gently so incoming card settles squarely
-      targetTiltX = 0;
-      targetTiltY = 0;
-      curTiltX *= 0.2;
-      curTiltY *= 0.2;
+      gimbal.reset(0.2);
 
       const nextItem = slides[activeIndex];
       applySlideContent(nextItem);
 
-      slideEl.classList.remove("is-exiting-left", "is-exiting-right");
-      slideEl.classList.add(dir > 0 ? "is-entering-right" : "is-entering-left");
-      void slideEl.offsetWidth;
+      slideWrapEl.classList.remove("is-exiting-left", "is-exiting-right");
+      slideWrapEl.classList.add(dir > 0 ? "is-entering-right" : "is-entering-left");
+      void slideWrapEl.offsetWidth;
 
       requestAnimationFrame(() => {
-        slideEl.classList.remove("is-entering-right", "is-entering-left");
+        slideWrapEl.classList.remove("is-entering-right", "is-entering-left");
       });
 
       showFloatingTitle(nextItem.title || "");
@@ -274,10 +294,32 @@ export function createPolaroidViewer(elements, options = {}) {
     }, 240);
   }
 
+  function paintSheen(el, maxAlpha, baseAlpha) {
+    if (!el) return;
+    const normY = clamp(gimbal.curY / MAX_TILT, -1, 1);
+    const normX = clamp(gimbal.curX / MAX_TILT, -1, 1);
+    const tiltMag = Math.hypot(normX, normY);
+    const angle = 126 + normY * 28 - normX * 18;
+    const shiftPct = 50 + normY * 34 - normX * 26;
+    const sheenAlpha = clamp(baseAlpha + tiltMag * maxAlpha, baseAlpha * 0.85, baseAlpha + maxAlpha);
+
+    el.style.background = `linear-gradient(${angle.toFixed(1)}deg, rgba(255,255,255,0) ${(
+      shiftPct - 28
+    ).toFixed(1)}%, rgba(255,253,247,${(sheenAlpha * 0.45).toFixed(3)}) ${(shiftPct - 7).toFixed(
+      1
+    )}%, rgba(255,255,255,${sheenAlpha.toFixed(3)}) ${shiftPct.toFixed(1)}%, rgba(255,253,247,${(
+      sheenAlpha * 0.35
+    ).toFixed(3)}) ${(shiftPct + 8).toFixed(1)}%, rgba(255,255,255,0) ${(shiftPct + 29).toFixed(
+      1
+    )}%)`;
+  }
+
   function stepPhysics(dt) {
     elapsed += dt;
+    gyro.step(dt);
+    const gyroState = gyro.getState();
 
-    // Gentle idle floating sine-bob & ±1.5 deg micro-sway
+    // Gentle idle floating sine-bob & ±1.45 deg micro-sway
     const idleBobY = Math.sin(elapsed * 1.15) * 6.0;
     const idleTiltX = Math.sin(elapsed * 0.85) * 1.45;
     const idleTiltY = Math.cos(elapsed * 0.68) * 1.45;
@@ -286,12 +328,12 @@ export function createPolaroidViewer(elements, options = {}) {
     let goalY = idleTiltY;
 
     if (drag.active) {
-      goalX = targetTiltX;
-      goalY = targetTiltY;
+      goalX = drag.targetTiltX;
+      goalY = drag.targetTiltY;
     } else {
-      if (gyro.enabled && gyro.calibrated) {
-        goalX += gyro.tiltX;
-        goalY += gyro.tiltY;
+      if (gyroState.enabled && gyroState.calibrated) {
+        goalX += gyroState.tiltX;
+        goalY += gyroState.tiltY;
       }
       if (hoverActive) {
         goalX += hoverTiltX;
@@ -299,50 +341,23 @@ export function createPolaroidViewer(elements, options = {}) {
       }
     }
 
-    // Spring-damper inertia (The Last of Us collectible weighty tilt feel)
-    const stiffness = drag.active ? 190 : 118;
-    const damping = drag.active ? 19 : 14.5;
-    const ax = stiffness * (goalX - curTiltX) - damping * velTiltX;
-    const ay = stiffness * (goalY - curTiltY) - damping * velTiltY;
+    gimbal.step(dt, goalX, goalY, drag.active);
 
-    velTiltX += ax * dt;
-    velTiltY += ay * dt;
-    curTiltX = clamp(curTiltX + velTiltX * dt, -30, 30);
-    curTiltY = clamp(curTiltY + velTiltY * dt, -30, 30);
-
-    grabScale += (targetScale - grabScale) * Math.min(1, dt * 12);
-
-    if (floatEl) {
-      floatEl.style.transform = `translate3d(0, ${idleBobY.toFixed(2)}px, 0) rotateX(${curTiltX.toFixed(
+    if (gimbalEl) {
+      gimbalEl.style.transform = `translate3d(0, ${idleBobY.toFixed(2)}px, 0) rotateX(${gimbal.curX.toFixed(
         2
-      )}deg) rotateY(${curTiltY.toFixed(2)}deg) scale(${grabScale.toFixed(4)})`;
+      )}deg) rotateY(${gimbal.curY.toFixed(2)}deg) scale(${gimbal.scale.toFixed(4)})`;
     }
 
-    // Dynamic glossy specular sheen glides diagonally across photo as card tilts
-    if (sheenEl) {
-      const normY = clamp(curTiltY / MAX_TILT, -1, 1);
-      const normX = clamp(curTiltX / MAX_TILT, -1, 1);
-      const tiltMag = Math.hypot(normX, normY);
-      const angle = 126 + normY * 28 - normX * 18;
-      const shiftPct = 50 + normY * 34 - normX * 26;
-      const sheenAlpha = clamp(0.16 + tiltMag * 0.30, 0.14, 0.48);
-
-      sheenEl.style.background = `linear-gradient(${angle.toFixed(
-        1
-      )}deg, rgba(255,255,255,0) ${(shiftPct - 28).toFixed(1)}%, rgba(255,253,247,${(
-        sheenAlpha * 0.45
-      ).toFixed(3)}) ${(shiftPct - 7).toFixed(1)}%, rgba(255,255,255,${sheenAlpha.toFixed(
-        3
-      )}) ${shiftPct.toFixed(1)}%, rgba(255,253,247,${(sheenAlpha * 0.35).toFixed(3)}) ${(
-        shiftPct + 8
-      ).toFixed(1)}%, rgba(255,255,255,0) ${(shiftPct + 29).toFixed(1)}%)`;
+    paintSheen(sheenEl, 0.3, 0.16);
+    if (isFlipped && backSheenEl) {
+      paintSheen(backSheenEl, 0.14, 0.05);
     }
 
-    // Soft ambient floor shadow tracks height & angle
     if (shadowEl) {
-      const shX = -curTiltY * 1.15;
-      const shScaleX = 1 - Math.abs(curTiltY) * 0.005 - idleBobY * 0.004;
-      const shAlpha = clamp(0.66 - idleBobY * 0.012, 0.45, 0.80);
+      const shX = -gimbal.curY * 1.15;
+      const shScaleX = 1 - Math.abs(gimbal.curY) * 0.005 - idleBobY * 0.004;
+      const shAlpha = clamp(0.66 - idleBobY * 0.012, 0.45, 0.8);
       shadowEl.style.transform = `translateX(${shX.toFixed(1)}px) scaleX(${shScaleX.toFixed(3)})`;
       shadowEl.style.opacity = shAlpha.toFixed(3);
     }
@@ -362,9 +377,8 @@ export function createPolaroidViewer(elements, options = {}) {
     rafId = requestAnimationFrame(frame);
   }
 
-  // Pointer & touch drag tilt handlers
   function onPointerDown(e) {
-    if (e.target.closest?.("button, a, .bottom-dock")) return;
+    if (e.target.closest?.("button, a, .bottom-dock, .film-menu")) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
 
     drag.active = true;
@@ -373,34 +387,52 @@ export function createPolaroidViewer(elements, options = {}) {
     drag.startY = e.clientY;
     drag.lastX = e.clientX;
     drag.lastY = e.clientY;
-    drag.anchorTiltX = curTiltX;
-    drag.anchorTiltY = curTiltY;
+    drag.lastMoveTime = performance.now();
+    drag.velTiltX = 0;
+    drag.velTiltY = 0;
+    drag.anchorTiltX = gimbal.curX;
+    drag.anchorTiltY = gimbal.curY;
+    drag.targetTiltX = gimbal.curX;
+    drag.targetTiltY = gimbal.curY;
     drag.totalTravel = 0;
-    drag.startTime = performance.now();
-    targetScale = 1.028;
+    drag.startTime = drag.lastMoveTime;
+    gimbal.targetScale = 1.028;
 
     try {
       stageEl.setPointerCapture?.(e.pointerId);
     } catch {
-      // Ignore synthetic CDP pointer captures
+      // Ignore synthetic CDP captures
     }
   }
 
   function onPointerMove(e) {
     if (drag.active && e.pointerId === drag.pointerId) {
+      const now = performance.now();
+      const dt = Math.max(0.004, (now - drag.lastMoveTime) / 1000);
       const dx = e.clientX - drag.startX;
       const dy = e.clientY - drag.startY;
-      drag.totalTravel += Math.hypot(e.clientX - drag.lastX, e.clientY - drag.lastY);
+      const stepDx = e.clientX - drag.lastX;
+      const stepDy = e.clientY - drag.lastY;
+      drag.totalTravel += Math.hypot(stepDx, stepDy);
       drag.lastX = e.clientX;
       drag.lastY = e.clientY;
+      drag.lastMoveTime = now;
 
       const sensitivity = window.innerWidth < 640 ? 0.16 : 0.125;
-      targetTiltY = clamp(drag.anchorTiltY + dx * sensitivity, -MAX_TILT, MAX_TILT);
-      targetTiltX = clamp(drag.anchorTiltX - dy * sensitivity, -MAX_TILT, MAX_TILT);
+      const nextY = clamp(drag.anchorTiltY + dx * sensitivity, -MAX_TILT, MAX_TILT);
+      const nextX = clamp(drag.anchorTiltX - dy * sensitivity, -MAX_TILT, MAX_TILT);
+
+      // Track instantaneous angular velocity for smooth release inertia
+      if (dt < 0.12) {
+        drag.velTiltY = drag.velTiltY * 0.45 + ((stepDx * sensitivity) / dt) * 0.55;
+        drag.velTiltX = drag.velTiltX * 0.45 + ((-stepDy * sensitivity) / dt) * 0.55;
+      }
+
+      drag.targetTiltY = nextY;
+      drag.targetTiltX = nextX;
       return;
     }
 
-    // Subtle idle cursor parallax tilt when hovering desktop canvas
     if (e.pointerType !== "touch") {
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
@@ -420,11 +452,8 @@ export function createPolaroidViewer(elements, options = {}) {
 
     drag.active = false;
     drag.pointerId = null;
-    targetTiltX = 0;
-    targetTiltY = 0;
-    targetScale = 1.0;
+    gimbal.targetScale = 1.0;
 
-    // Fast horizontal flick switches next/prev card cleanly
     if (
       slides.length > 1 &&
       elapsedMs < 320 &&
@@ -435,8 +464,15 @@ export function createPolaroidViewer(elements, options = {}) {
       return;
     }
 
-    // Double-tap / double-click on the card flips it 180 deg
-    if (drag.totalTravel < 12 && e.target.closest?.(".polaroid-flipper")) {
+    // Impart gentle damped angular inertia on drag release
+    if (drag.totalTravel >= 12) {
+      gimbal.injectVelocity(
+        clamp(drag.velTiltX * 0.28, -85, 85),
+        clamp(drag.velTiltY * 0.28, -85, 85)
+      );
+    }
+
+    if (drag.totalTravel < 12 && e.target.closest?.(".polaroid-card")) {
       const now = performance.now();
       if (now - drag.lastTapAt < 340) {
         drag.lastTapAt = 0;
@@ -453,71 +489,8 @@ export function createPolaroidViewer(elements, options = {}) {
     hoverTiltY = 0;
     if (drag.active) {
       drag.active = false;
-      targetTiltX = 0;
-      targetTiltY = 0;
-      targetScale = 1.0;
+      gimbal.targetScale = 1.0;
     }
-  }
-
-  // Mobile gyroscope handler
-  function onDeviceOrientation(e) {
-    if (!gyro.enabled) return;
-    if (typeof e.beta !== "number" || typeof e.gamma !== "number") return;
-
-    if (!gyro.calibrated) {
-      gyro.baseBeta = e.beta;
-      gyro.baseGamma = e.gamma;
-      gyro.calibrated = true;
-    }
-
-    let dBeta = e.beta - gyro.baseBeta;
-    let dGamma = e.gamma - gyro.baseGamma;
-    // Wrap gamma smoothly across +/-90 boundary
-    if (dGamma > 90) dGamma -= 180;
-    if (dGamma < -90) dGamma += 180;
-
-    gyro.tiltY = clamp(dGamma * 0.45, -18, 18);
-    gyro.tiltX = clamp(-dBeta * 0.40, -18, 18);
-  }
-
-  async function enableGyro() {
-    if (!gyro.supported) return false;
-    if (gyro.needsPermission) {
-      try {
-        const res = await DeviceOrientationEvent.requestPermission();
-        if (res !== "granted") {
-          gyro.enabled = false;
-          options.onGyroChange?.(gyro.enabled);
-          return false;
-        }
-      } catch {
-        gyro.enabled = false;
-        options.onGyroChange?.(gyro.enabled);
-        return false;
-      }
-    }
-    gyro.enabled = true;
-    gyro.calibrated = false;
-    window.addEventListener("deviceorientation", onDeviceOrientation, true);
-    options.onGyroChange?.(true);
-    return true;
-  }
-
-  function disableGyro() {
-    gyro.enabled = false;
-    gyro.calibrated = false;
-    gyro.tiltX = 0;
-    gyro.tiltY = 0;
-    window.removeEventListener("deviceorientation", onDeviceOrientation, true);
-    options.onGyroChange?.(false);
-  }
-
-  function toggleGyro() {
-    if (gyro.enabled) {
-      disableGyro();
-      return Promise.resolve(false);
-    }
-    return enableGyro();
   }
 
   stageEl.addEventListener("pointerdown", onPointerDown);
@@ -526,13 +499,11 @@ export function createPolaroidViewer(elements, options = {}) {
   window.addEventListener("pointercancel", onPointerUp);
   stageEl.addEventListener("pointerleave", onPointerLeave);
 
-  // Auto-enable gyroscope cleanly on non-iOS browsers that don't gate permission
-  if (gyro.supported && !gyro.needsPermission) {
-    enableGyro();
-  }
+  // Start default gyroscope tracking automatically (with silent first-gesture request on iOS)
+  gyro.start();
 
   async function start() {
-    slides = await resolvePolaroidsList(POLAROIDS_DATA);
+    slides = await resolvePolaroidsList();
     if (!slides.length) {
       slides = [{ ...POLAROIDS_DATA[0], resolvedSrc: POLAROIDS_DATA[0].src }];
     }
@@ -557,7 +528,7 @@ export function createPolaroidViewer(elements, options = {}) {
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onPointerUp);
     stageEl.removeEventListener("pointerleave", onPointerLeave);
-    disableGyro();
+    gyro.destroy();
   }
 
   return {
@@ -565,34 +536,39 @@ export function createPolaroidViewer(elements, options = {}) {
     destroy,
     toggleFlip,
     setFlipped,
-    setColorMode,
-    toggleVintage,
+    setFilmLook,
+    setColorMode: (mode) => setFilmLook(mode === "bw" ? "bw" : "colour"),
+    toggleVintage: (force) =>
+      setFilmLook(typeof force === "boolean" ? (force ? "vintage" : "colour") : filmLook === "vintage" ? "colour" : "vintage"),
     next: () => stepSlide(1),
     prev: () => stepSlide(-1),
-    enableGyro,
-    toggleGyro,
+    enableGyro: () => gyro.requestEnable(),
     setSyntheticTilt: (tx, ty) => {
       hoverActive = true;
       hoverTiltX = clamp(tx, -MAX_TILT, MAX_TILT);
       hoverTiltY = clamp(ty, -MAX_TILT, MAX_TILT);
-      targetTiltX = hoverTiltX;
-      targetTiltY = hoverTiltY;
+      drag.targetTiltX = hoverTiltX;
+      drag.targetTiltY = hoverTiltY;
     },
-    getState: () => ({
-      activeIndex,
-      activeId: slides[activeIndex]?.id || null,
-      slideCount: slides.length,
-      resolvedSrcs: slides.map((s) => s.resolvedSrc),
-      isFlipped,
-      colorMode,
-      isVintage,
-      curTiltX: +curTiltX.toFixed(2),
-      curTiltY: +curTiltY.toFixed(2),
-      gyroSupported: gyro.supported,
-      gyroEnabled: gyro.enabled,
-      avgCpuMs: +avgCpuMs.toFixed(2),
-      titleText: titleEl?.textContent || "",
-      titleClasses: titleEl ? [...titleEl.classList] : [],
-    }),
+    getState: () => {
+      const gyroState = gyro.getState();
+      return {
+        activeIndex,
+        activeId: slides[activeIndex]?.id || null,
+        slideCount: slides.length,
+        resolvedSrcs: slides.map((s) => s.resolvedSrc),
+        isFlipped,
+        filmLook,
+        colorMode: filmLook === "bw" ? "bw" : "colour",
+        isVintage: filmLook === "vintage",
+        curTiltX: +gimbal.curX.toFixed(2),
+        curTiltY: +gimbal.curY.toFixed(2),
+        gyroSupported: gyroState.supported,
+        gyroEnabled: gyroState.enabled,
+        avgCpuMs: +avgCpuMs.toFixed(2),
+        titleText: titleEl?.textContent || "",
+        titleClasses: titleEl ? [...titleEl.classList] : [],
+      };
+    },
   };
 }

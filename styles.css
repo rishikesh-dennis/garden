@@ -314,6 +314,16 @@ body {
     inset 0 0 8px rgba(248, 250, 252, 0.10);
 }
 
+.flower-tab--color.is-active[data-accent="gold"] {
+  color: #fef9c3;
+  border-color: rgba(251, 191, 36, 0.82);
+  background: rgba(245, 158, 11, 0.22);
+  text-shadow: 0 0 10px rgba(253, 224, 71, 0.60);
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.34),
+    0 0 6px rgba(254, 240, 138, 0.20),
+    inset 0 0 8px rgba(251, 191, 36, 0.12);
+}
+
 .flower-tab--color.is-active[data-accent="all"] {
   color: #fffaf8;
   border-color: rgba(254, 215, 226, 0.80);

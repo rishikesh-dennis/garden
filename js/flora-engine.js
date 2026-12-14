@@ -37,6 +37,9 @@ export const KIND_ROSE_RED_PETAL = 19;
 export const KIND_ROSE_RED_EDGE = 20;
 export const KIND_ROSE_WHITE_PETAL = 21;
 export const KIND_ROSE_WHITE_EDGE = 22;
+export const KIND_LILY_WHITE_PETAL = 23;
+export const KIND_LILY_PINK_PETAL = 24;
+export const KIND_LILY_GOLD_PETAL = 25;
 
 // Endian-safe Uint32 packed #050507 background pixel
 const BG_U32 = (() => {
@@ -1112,7 +1115,11 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
         const isRoseRed = kd === KIND_ROSE_RED_PETAL || kd === KIND_ROSE_RED_EDGE;
         const isRoseWhite = kd === KIND_ROSE_WHITE_PETAL || kd === KIND_ROSE_WHITE_EDGE;
         const isRose = isRosePink || isRoseRed || isRoseWhite;
-        if (kd !== KIND_PETAL && kd !== KIND_MIDRIB && kd !== KIND_BUD && !isCarn && !isRose && kd !== KIND_CALYX) {
+        const isLilyVar =
+          kd === KIND_LILY_WHITE_PETAL ||
+          kd === KIND_LILY_PINK_PETAL ||
+          kd === KIND_LILY_GOLD_PETAL;
+        if (kd !== KIND_PETAL && kd !== KIND_MIDRIB && kd !== KIND_BUD && !isCarn && !isRose && !isLilyVar && kd !== KIND_CALYX) {
           continue;
         }
 
@@ -1172,6 +1179,20 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
               rBuf[idx] = Math.max(132, (rBuf[idx] * 0.72) | 0);
               gBuf[idx] = Math.max(48, (gBuf[idx] * 0.48) | 0);
               bBuf[idx] = Math.max(68, (bBuf[idx] * 0.56) | 0);
+            } else if (kd === KIND_LILY_WHITE_PETAL) {
+              // Cool pearl-slate overlap shadow keeping white Stargazer petals crisp against #050507
+              rBuf[idx] = Math.max(138, (rBuf[idx] * 0.66) | 0);
+              gBuf[idx] = Math.max(148, (gBuf[idx] * 0.70) | 0);
+              bBuf[idx] = Math.max(166, (bBuf[idx] * 0.76) | 0);
+            } else if (kd === KIND_LILY_PINK_PETAL) {
+              rBuf[idx] = Math.max(108, (rBuf[idx] * 0.56) | 0);
+              gBuf[idx] = Math.max(26, (gBuf[idx] * 0.36) | 0);
+              bBuf[idx] = Math.max(62, (bBuf[idx] * 0.50) | 0);
+            } else if (kd === KIND_LILY_GOLD_PETAL) {
+              // Warm honey-amber pocket shadow (never muddy olive)
+              rBuf[idx] = Math.max(134, (rBuf[idx] * 0.64) | 0);
+              gBuf[idx] = Math.max(70, (gBuf[idx] * 0.46) | 0);
+              bBuf[idx] = Math.max(10, (bBuf[idx] * 0.34) | 0);
             } else {
               rBuf[idx] = (rBuf[idx] * 0.46) | 0;
               gBuf[idx] = (gBuf[idx] * 0.42) | 0;
@@ -1186,10 +1207,14 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
               rBuf[idx] = (rBuf[idx] * 0.80) | 0;
               gBuf[idx] = (gBuf[idx] * 0.83) | 0;
               bBuf[idx] = (bBuf[idx] * 0.88) | 0;
-            } else if (isRoseWhite) {
-              rBuf[idx] = (rBuf[idx] * 0.90) | 0;
-              gBuf[idx] = (gBuf[idx] * 0.92) | 0;
-              bBuf[idx] = (bBuf[idx] * 0.95) | 0;
+            } else if (isRoseWhite || kd === KIND_LILY_WHITE_PETAL) {
+              rBuf[idx] = (rBuf[idx] * 0.86) | 0;
+              gBuf[idx] = (gBuf[idx] * 0.89) | 0;
+              bBuf[idx] = (bBuf[idx] * 0.94) | 0;
+            } else if (kd === KIND_LILY_GOLD_PETAL) {
+              rBuf[idx] = (rBuf[idx] * 0.84) | 0;
+              gBuf[idx] = (gBuf[idx] * 0.68) | 0;
+              bBuf[idx] = (bBuf[idx] * 0.50) | 0;
             } else {
               rBuf[idx] = (rBuf[idx] * 0.74) | 0;
               gBuf[idx] = (gBuf[idx] * 0.62) | 0;
@@ -1502,7 +1527,11 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
           const edgeX = gx === gx0 || gx === gx1 ? 0.35 : 1.0;
           const k00 = kindBuf[i00];
           const whiteScale =
-            k00 === KIND_CARN_WHITE_PETAL ? 0.76 : k00 === KIND_ROSE_WHITE_PETAL ? 0.85 : 1.0;
+            k00 === KIND_CARN_WHITE_PETAL
+              ? 0.76
+              : k00 === KIND_ROSE_WHITE_PETAL || k00 === KIND_LILY_WHITE_PETAL
+                ? 0.85
+                : 1.0;
           const weight = clamp(lum * 0.90 + chroma * 0.42, 0, 1) * edgeY * edgeX * whiteScale;
           brightData[bp] = (r * weight) | 0;
           brightData[bp + 1] = (g * weight) | 0;

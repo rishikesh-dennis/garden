@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>Garden Gift — Vintage Letters</title>
+    <link rel="icon" href="data:," />
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      :root {
+        --bg-pitch: #050507;
+        --glass-pill-bg: rgba(12, 12, 18, 0.72);
+        --pill-border: rgba(255, 194, 209, 0.25);
+        --pill-border-hover: rgba(255, 194, 209, 0.58);
+        --ivory: #fffdf7;
+        --pink-outer: #ffe3ec;
+        --pink-soft: #fda4af;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        background-color: var(--bg-pitch);
+        color: var(--ivory);
+        font-family: "JetBrains Mono", "Fira Code", "Cascadia Code", "SF Mono",
+          Menlo, Consolas, monospace;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      /* Warm candlelight ambient glow on #050507 */
+      .letters-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        background: radial-gradient(
+          circle at 50% 48%,
+          rgba(255, 228, 200, 0.085) 0%,
+          rgba(190, 24, 93, 0.045) 38%,
+          rgba(5, 5, 7, 0) 74%
+        );
+      }
+
+      .heart-return,
+      .set-down-btn {
+        position: fixed;
+        z-index: 31;
+        top: max(18px, env(safe-area-inset-top));
+        display: inline-grid;
+        place-items: center;
+        min-height: 40px;
+        padding: 0 14px;
+        border: 1px solid var(--pill-border);
+        border-radius: 999px;
+        background: var(--glass-pill-bg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: var(--pink-outer);
+        font-family: inherit;
+        font-size: 0.75rem;
+        font-weight: 600;
+        line-height: 1.2;
+        text-decoration: none;
+        white-space: nowrap;
+        touch-action: manipulation;
+        cursor: pointer;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.52);
+        transition: border-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+      }
+
+      .heart-return {
+        left: max(14px, env(safe-area-inset-left));
+      }
+
+      .set-down-btn {
+        top: calc(max(18px, env(safe-area-inset-top)) + 48px);
+        right: max(18px, env(safe-area-inset-right));
+        color: var(--ivory);
+      }
+
+      .set-down-btn[hidden] {
+        display: none;
+      }
+
+      .heart-return:is(:hover, :focus-visible),
+      .set-down-btn:is(:hover, :focus-visible) {
+        border-color: var(--pill-border-hover);
+        color: var(--ivory);
+        outline: none;
+      }
+
+      /* Floating 3-Envelope Stage */
+      .letters-stage {
+        position: fixed;
+        inset: 0;
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(24px, 3.6vw, 52px);
+        padding: 84px 28px 72px;
+        transition: filter 0.28s ease, opacity 0.28s ease;
+      }
+
+      .letters-stage.is-dimmed {
+        opacity: 0.34;
+        filter: blur(1.5px);
+        pointer-events: none;
+      }
+
+      .envelope-slot {
+        position: relative;
+        flex: 0 0 auto;
+        width: clamp(256px, 23vw, 312px);
+        aspect-ratio: 1.48 / 1;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .envelope-slot[data-slot-idx="0"] {
+        transform: translateY(10px) rotate(-2.4deg);
+      }
+      .envelope-slot[data-slot-idx="1"] {
+        transform: translateY(-14px) rotate(0.7deg);
+      }
+      .envelope-slot[data-slot-idx="2"] {
+        transform: translateY(12px) rotate(2.6deg);
+      }
+
+      .envelope-slot:is(:hover, :focus-visible) {
+        outline: none;
+        transform: translateY(-10px) scale(1.03);
+      }
+
+      .envelope-bob {
+        width: 100%;
+        height: 100%;
+        will-change: transform;
+      }
+
+      /* Vintage Envelope Cardstock & Details */
+      .envelope-card {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        transform-style: preserve-3d;
+        border-radius: 3px;
+        background: var(--env-stain),
+          linear-gradient(155deg, var(--env-paper-top) 0%, var(--env-paper-bottom) 100%);
+        box-shadow: 0 22px 46px rgba(0, 0, 0, 0.78),
+          0 6px 16px rgba(0, 0, 0, 0.45),
+          inset 0 1px 0 rgba(255, 255, 255, 0.22);
+        color: var(--env-ink);
+      }
+
+      /* Paper grain */
+      .envelope-card::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: 3px;
+        pointer-events: none;
+        opacity: 0.065;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+      }
+
+      .envelope-body {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        transform-style: preserve-3d;
+      }
+
+      .envelope-pocket-back {
+        position: absolute;
+        inset: 0;
+        border-radius: 3px;
+        box-shadow: inset 0 14px 20px rgba(0, 0, 0, 0.14);
+        pointer-events: none;
+      }
+
+      /* Inner letter sheet tucked physically inside pocket behind front V-folds */
+      .envelope-peek-sheet {
+        position: absolute;
+        z-index: 1;
+        left: 11%;
+        right: 11%;
+        top: 14%;
+        height: 60%;
+        border-radius: 2px;
+        background: linear-gradient(180deg, var(--env-sheet-bg) 0%, var(--env-sheet-edge) 100%);
+        border: 1px solid var(--env-border);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.20);
+        padding: 10px 14px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.24s ease, transform 0.28s ease;
+      }
+
+      .envelope-slot.is-unsealed .envelope-peek-sheet,
+      .envelope-card.is-unsealed .envelope-peek-sheet {
+        opacity: 0.96;
+        transform: translateY(-6px);
+      }
+
+      .peek-rule {
+        display: block;
+        width: 72%;
+        height: 1.5px;
+        margin-bottom: 6px;
+        background: var(--env-border);
+      }
+      .peek-rule--short {
+        width: 44%;
+      }
+
+      .envelope-pocket-folds {
+        position: absolute;
+        z-index: 2;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        border-radius: 3px;
+      }
+
+      /* Delicate double-hairline + ASCII corner frame */
+      .envelope-frame {
+        position: absolute;
+        z-index: 3;
+        inset: 8px;
+        border: 1px solid var(--env-border);
+        pointer-events: none;
+      }
+
+      .envelope-frame::after {
+        content: "";
+        position: absolute;
+        inset: 3px;
+        border: 1px solid var(--env-border);
+        opacity: 0.55;
+      }
+
+      .corner {
+        position: absolute;
+        font-size: 11px;
+        line-height: 1;
+        color: var(--env-muted-ink);
+      }
+      .corner--tl { top: -2px; left: -1px; }
+      .corner--tr { top: -2px; right: -1px; }
+      .corner--bl { bottom: -1px; left: -1px; }
+      .corner--br { bottom: -1px; right: -1px; }
+
+      /* Stamped corner ink on sealed upper flap */
+      .envelope-postmark {
+        position: absolute;
+        z-index: 2;
+        top: 15px;
+        right: 17px;
+        text-align: right;
+        color: var(--env-muted-ink);
+        pointer-events: none;
+      }
+
+      .postmark-top {
+        font-size: 9px;
+        letter-spacing: 0.08em;
+        opacity: 0.9;
+      }
+
+      .postmark-loc {
+        margin-top: 2px;
+        font-size: 8.5px;
+        letter-spacing: 0.1em;
+        opacity: 0.82;
+      }
+
+      .envelope-dispatch {
+        position: absolute;
+        z-index: 3;
+        left: 17px;
+        bottom: 14px;
+        font-size: 10px;
+        letter-spacing: 0.16em;
+        color: var(--env-muted-ink);
+        pointer-events: none;
+      }
+
+      /* Top Hinged 3D Triangular Flap */
+      .envelope-flap-hinge {
+        position: absolute;
+        z-index: 6;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 59%;
+        transform-origin: 50% 0%;
+        transform-style: preserve-3d;
+        transform: rotateX(0deg);
+        filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.26));
+        pointer-events: none;
+      }
+
+      .envelope-slot.is-unsealed .envelope-flap-hinge {
+        transform: rotateX(118deg);
+      }
+
+      .envelope-flap-front,
+      .envelope-flap-inner {
+        position: absolute;
+        inset: 0;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+      }
+
+      .envelope-flap-inner {
+        transform: rotateX(180deg);
+      }
+
+      .flap-svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
+      /* Wax Seal & Broken Halves */
+      .wax-seal {
+        position: absolute;
+        left: 50%;
+        bottom: -2px;
+        transform: translate(-50%, 42%);
+        width: 40px;
+        height: 40px;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        color: var(--env-seal-ink);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        pointer-events: none;
+      }
+
+      .wax-seal--interactive {
+        width: 48px;
+        height: 48px;
+        font-size: 14px;
+        pointer-events: auto;
+        cursor: pointer;
+        touch-action: none;
+      }
+
+      .seal-whole {
+        position: relative;
+        z-index: 2;
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(
+          circle at 35% 32%,
+          var(--env-seal-highlight) 0%,
+          var(--env-seal-bg) 38%,
+          var(--env-seal-edge) 100%
+        );
+        box-shadow: 0 5px 12px rgba(0, 0, 0, 0.48),
+          inset 0 1px 2px rgba(255, 255, 255, 0.35),
+          inset 0 -3px 5px rgba(0, 0, 0, 0.45);
+        transition: transform 0.16s ease;
+      }
+
+      .seal-whole::before {
+        content: "";
+        position: absolute;
+        inset: 5px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+      }
+
+      .wax-seal--interactive:hover .seal-whole {
+        transform: scale(1.06);
+      }
+
+      .seal-half {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle at 35% 32%,
+          var(--env-seal-highlight) 0%,
+          var(--env-seal-bg) 42%,
+          var(--env-seal-edge) 100%
+        );
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.42);
+        opacity: 0;
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+      }
+
+      .seal-half--left {
+        clip-path: polygon(0 0, 52% 0, 44% 38%, 55% 66%, 46% 100%, 0 100%);
+      }
+
+      .seal-half--right {
+        clip-path: polygon(52% 0, 100% 0, 100% 100%, 46% 100%, 55% 66%, 44% 38%);
+      }
+
+      .envelope-slot.is-unsealed .seal-whole,
+      .envelope-card.is-unsealed .seal-whole {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .envelope-slot.is-unsealed .seal-half,
+      .envelope-card.is-unsealed .seal-half {
+        opacity: 0.94;
+      }
+
+      .envelope-slot.is-unsealed .seal-half--left,
+      .envelope-card.is-unsealed .seal-half--left {
+        transform: translate(-5px, -2px) rotate(-14deg);
+      }
+
+      .envelope-slot.is-unsealed .seal-half--right,
+      .envelope-card.is-unsealed .seal-half--right {
+        transform: translate(5px, 2px) rotate(14deg);
+      }
+
+      .flap-hit-zone {
+        position: absolute;
+        top: -12px;
+        left: 0;
+        width: 100%;
+        height: 68%;
+        z-index: 5;
+        cursor: grab;
+        touch-action: none;
+      }
+
+      .flap-hit-zone:active {
+        cursor: grabbing;
+      }
+
+      .wax-seal--interactive {
+        z-index: 7;
+      }
+
+      .envelope-sheen {
+        position: absolute;
+        inset: 0;
+        border-radius: 3px;
+        pointer-events: none;
+        mix-blend-mode: screen;
+        opacity: 0.65;
+      }
+
+      /* Foreground Inspection Overlay & Dimmed Veil */
+      .inspect-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 72px 16px 40px;
+        perspective: 1200px;
+        opacity: 0;
+        transition: opacity 0.24s ease;
+        touch-action: none;
+      }
+
+      .inspect-overlay.is-active {
+        opacity: 1;
+      }
+
+      .inspect-overlay[hidden] {
+        display: none;
+      }
+
+      .inspect-veil {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        background: rgba(5, 5, 7, 0.58);
+        opacity: 0;
+        transition: opacity 0.26s ease;
+      }
+
+      .inspect-veil.is-visible {
+        opacity: 1;
+      }
+
+      .inspect-gimbal {
+        transform-style: preserve-3d;
+        will-change: transform;
+      }
+
+      .inspect-envelope-wrap {
+        width: clamp(300px, 38vw, 430px);
+        aspect-ratio: 1.48 / 1;
+        transform-style: preserve-3d;
+      }
+
+      .envelope-card--fg .envelope-postmark {
+        top: 20px;
+        right: 22px;
+      }
+
+      .envelope-card--fg .postmark-top {
+        font-size: 11px;
+      }
+
+      .envelope-card--fg .postmark-loc {
+        font-size: 10px;
+      }
+
+      .envelope-card--fg .envelope-dispatch {
+        left: 22px;
+        bottom: 18px;
+        font-size: 11px;
+      }
+
+      .inspect-prompt {
+        margin-top: 28px;
+        font-size: 0.74rem;
+        letter-spacing: 0.1em;
+        color: rgba(255, 228, 230, 0.78);
+        text-shadow: 0 2px 12px #050507;
+        text-align: center;
+        pointer-events: none;
+      }
+
+      .inspect-prompt[hidden] {
+        display: none;
+      }
+
+      .wax-spark {
+        position: fixed;
+        font-size: 14px;
+        font-weight: 700;
+        pointer-events: none;
+        z-index: 38;
+        text-shadow: 0 0 8px currentColor;
+      }
+
+      /* Unfolded Vintage Letter Sheet Modal */
+      .letter-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: grid;
+        place-items: center;
+        padding: 20px 14px;
+        background: rgba(5, 5, 7, 0.72);
+        opacity: 0;
+        transition: opacity 0.24s ease;
+      }
+
+      .letter-backdrop.is-visible {
+        opacity: 1;
+      }
+
+      .letter-backdrop[hidden] {
+        display: none;
+      }
+
+      .letter-sheet {
+        position: relative;
+        width: min(520px, calc(100vw - 24px));
+        max-height: min(82dvh, 660px);
+        overflow-y: auto;
+        padding: 32px clamp(20px, 5vw, 38px) 26px;
+        border-radius: 4px;
+        background: var(--env-stain),
+          linear-gradient(160deg, var(--env-sheet-bg) 0%, var(--env-sheet-edge) 100%);
+        color: var(--env-ink);
+        border: 1px solid var(--env-border);
+        box-shadow: 0 26px 68px rgba(0, 0, 0, 0.9),
+          inset 0 0 0 4px var(--env-sheet-bg),
+          inset 0 0 0 5px var(--env-border);
+        transform: translateY(14px) scale(0.96);
+        transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      .letter-backdrop.is-visible .letter-sheet {
+        transform: translateY(0) scale(1);
+      }
+
+      .sheet-corners {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 0.70rem;
+        letter-spacing: 0.12em;
+        color: var(--env-muted-ink);
+        padding-bottom: 12px;
+        margin-bottom: 18px;
+        border-bottom: 1px dashed var(--env-border);
+      }
+
+      .sheet-title {
+        font-size: 1.06rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        margin-bottom: 5px;
+      }
+
+      .sheet-meta {
+        font-size: 0.72rem;
+        letter-spacing: 0.1em;
+        color: var(--env-muted-ink);
+        margin-bottom: 20px;
+      }
+
+      .sheet-body {
+        font-size: 0.86rem;
+        line-height: 1.78;
+        white-space: pre-line;
+        user-select: text;
+        -webkit-user-select: text;
+        margin-bottom: 26px;
+      }
+
+      .sheet-footer {
+        display: flex;
+        justify-content: flex-end;
+        padding-top: 14px;
+        border-top: 1px dashed var(--env-border);
+      }
+
+      .sheet-back-btn {
+        appearance: none;
+        -webkit-appearance: none;
+        min-height: 38px;
+        padding: 0 16px;
+        border-radius: 999px;
+        border: 1px solid var(--env-border);
+        background: rgba(5, 5, 7, 0.08);
+        color: var(--env-ink);
+        font-family: inherit;
+        font-size: 0.74rem;
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: background-color 0.16s ease, border-color 0.16s ease;
+      }
+
+      .sheet-back-btn:is(:hover, :focus-visible) {
+        background: rgba(5, 5, 7, 0.16);
+        border-color: var(--env-accent);
+        outline: none;
+      }
+
+      /* Bottom whisper after all 3 envelopes unsealed */
+      .all-unsealed-note {
+        position: fixed;
+        left: 50%;
+        bottom: max(18px, env(safe-area-inset-bottom));
+        transform: translateX(-50%) translateY(6px);
+        z-index: 10;
+        width: min(640px, calc(100vw - 28px));
+        text-align: center;
+        font-size: 0.70rem;
+        letter-spacing: 0.08em;
+        color: rgba(253, 164, 175, 0.72);
+        text-shadow: 0 2px 12px #050507;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.65s ease, transform 0.65s ease;
+      }
+
+      .all-unsealed-note.is-visible {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      .all-unsealed-note[hidden] {
+        display: none;
+      }
+
+      @media (max-width: 900px) and (min-width: 681px) {
+        .letters-stage {
+          gap: 18px;
+        }
+        .envelope-slot {
+          width: clamp(205px, 28vw, 250px);
+        }
+      }
+
+      @media (max-width: 680px) {
+        .heart-return {
+          top: max(12px, env(safe-area-inset-top));
+          left: max(10px, env(safe-area-inset-left));
+          min-height: 36px;
+          padding: 0 11px;
+          font-size: 0.69rem;
+        }
+
+        .garden-sound-toggle {
+          top: max(12px, env(safe-area-inset-top));
+          right: max(10px, env(safe-area-inset-right));
+          min-height: 36px;
+          padding: 0 11px;
+          font-size: 0.69rem;
+        }
+
+        .set-down-btn {
+          top: calc(max(12px, env(safe-area-inset-top)) + 44px);
+          right: max(10px, env(safe-area-inset-right));
+          min-height: 36px;
+          padding: 0 12px;
+          font-size: 0.69rem;
+        }
+
+        .letters-stage {
+          flex-direction: column;
+          gap: 50px;
+          padding: 86px 16px 64px;
+        }
+
+        .envelope-slot {
+          width: min(214px, 58vw);
+          aspect-ratio: 1.56 / 1;
+        }
+
+        .envelope-slot[data-slot-idx="0"] {
+          transform: translateX(-14px) rotate(-1.8deg);
+        }
+        .envelope-slot[data-slot-idx="1"] {
+          transform: translateX(14px) rotate(1.5deg);
+        }
+        .envelope-slot[data-slot-idx="2"] {
+          transform: translateX(-10px) rotate(-1.3deg);
+        }
+
+        .inspect-envelope-wrap {
+          width: min(326px, 88vw);
+        }
+
+        .sheet-body {
+          font-size: 0.80rem;
+          line-height: 1.68;
+        }
+
+        .all-unsealed-note {
+          font-size: 0.64rem;
+          bottom: max(12px, env(safe-area-inset-bottom));
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <script src="js/transitions.js"></script>
+    <script src="js/soundscape.js"></script>
+
+    <div class="letters-backdrop" aria-hidden="true"></div>
+
+    <a class="heart-return" href="index.html?t=23.0" aria-label="Back to the heart"
+      >[ &larr; heart ]</a
+    >
+
+    <button type="button" id="btn-set-down" class="set-down-btn" hidden>
+      [ set back down ]
+    </button>
+
+    <main id="letters-stage" class="letters-stage" aria-label="Floating vintage letters"></main>
+
+    <p id="all-unsealed-note" class="all-unsealed-note" aria-live="polite" hidden>
+      &#10022; all three seals broken &mdash; some petals in the garden still hold quiet words...
+    </p>
+
+    <div id="inspect-overlay" class="inspect-overlay" hidden>
+      <div id="inspect-veil" class="inspect-veil" aria-hidden="true"></div>
+      <div id="inspect-gimbal" class="inspect-gimbal">
+        <div id="inspect-envelope-wrap" class="inspect-envelope-wrap"></div>
+      </div>
+      <p id="inspect-prompt" class="inspect-prompt" aria-live="polite" hidden>
+        swipe up on the flap to unseal
+      </p>
+    </div>
+
+    <div id="letter-backdrop" class="letter-backdrop" hidden>
+      <article
+        id="letter-sheet"
+        class="letter-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="letter-sheet-title"
+      >
+        <div class="sheet-corners">
+          <span id="sheet-number">no. 01</span>
+          <span id="sheet-postmark">vellore &rarr; mangalore</span>
+        </div>
+        <h1 id="letter-sheet-title" class="sheet-title"></h1>
+        <p id="letter-sheet-date" class="sheet-meta"></p>
+        <div id="letter-sheet-body" class="sheet-body"></div>
+        <div class="sheet-footer">
+          <button type="button" id="btn-sheet-back" class="sheet-back-btn">
+            [ &larr; set back down ]
+          </button>
+        </div>
+      </article>
+    </div>
+
+    <script type="module">
+      import { createLettersRoom } from "./js/letters.js";
+
+      const stageEl = document.getElementById("letters-stage");
+      const completionNoteEl = document.getElementById("all-unsealed-note");
+      const inspectOverlayEl = document.getElementById("inspect-overlay");
+      const inspectVeilEl = document.getElementById("inspect-veil");
+      const inspectGimbalEl = document.getElementById("inspect-gimbal");
+      const inspectEnvelopeWrapEl = document.getElementById("inspect-envelope-wrap");
+      const inspectPromptEl = document.getElementById("inspect-prompt");
+      const btnSetDownEl = document.getElementById("btn-set-down");
+      const letterBackdropEl = document.getElementById("letter-backdrop");
+      const letterSheetEl = document.getElementById("letter-sheet");
+      const letterNumberEl = document.getElementById("sheet-number");
+      const letterDateEl = document.getElementById("letter-sheet-date");
+      const letterPostmarkEl = document.getElementById("sheet-postmark");
+      const letterTitleEl = document.getElementById("letter-sheet-title");
+      const letterBodyEl = document.getElementById("letter-sheet-body");
+      const btnSheetBackEl = document.getElementById("btn-sheet-back");
+
+      const room = createLettersRoom({
+        stageEl,
+        completionNoteEl,
+        inspectOverlayEl,
+        inspectVeilEl,
+        inspectGimbalEl,
+        inspectEnvelopeWrapEl,
+        inspectPromptEl,
+        btnSetDownEl,
+        letterBackdropEl,
+        letterSheetEl,
+        letterNumberEl,
+        letterDateEl,
+        letterPostmarkEl,
+        letterTitleEl,
+        letterBodyEl,
+        btnSheetBackEl,
+      });
+
+      btnSetDownEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        room.setBackDown();
+      });
+
+      btnSheetBackEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        room.setBackDown();
+      });
+
+      letterBackdropEl.addEventListener("click", (e) => {
+        if (e.target === letterBackdropEl) {
+          room.setBackDown();
+        }
+      });
+
+      inspectOverlayEl.addEventListener("click", (e) => {
+        if (e.target === inspectOverlayEl || e.target === inspectVeilEl) {
+          room.setBackDown();
+        }
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.code === "Escape") {
+          if (room.getState().mode !== "stage") {
+            room.setBackDown();
+          }
+        }
+      });
+
+      window.__lettersRoom = room;
+      room.start();
+    </script>
+  </body>
+</html>

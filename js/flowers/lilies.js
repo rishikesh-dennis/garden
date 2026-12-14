@@ -7,6 +7,9 @@ import {
   KIND_ANTHER,
   KIND_BUD,
   KIND_STIGMA,
+  KIND_LILY_WHITE_PETAL,
+  KIND_LILY_PINK_PETAL,
+  KIND_LILY_GOLD_PETAL,
   COL_STEM_DEEP,
   COL_STEM_HIGH,
   KEY_DIR,
@@ -32,8 +35,8 @@ import {
 export const METADATA = {
   id: "lilies",
   label: "[ lilies ]",
-  subtitle: "Lilium Orientalis — Stargazer",
-  title: "Garden Gift — Lilium Orientalis",
+  subtitle: "Lilium Orientalis — Pearl White",
+  title: "Garden Gift — Pearl White Lilies",
 };
 
 export const LAYOUT_PROFILE = {
@@ -53,46 +56,135 @@ export const LILY_HULL_PTS = [
   [0.40, 1.05, 0.34],
 ];
 
-// Botanical Stargazer / Oriental Lily RGB constants
-const COL_WHITE = [255, 255, 255];
-const COL_IVORY = [253, 248, 240];
-const COL_REVERSE_SEPAL = [226, 240, 206];
-const COL_PASTEL_BLUSH = [252, 231, 243];
-const COL_BLUSH = [249, 168, 212];
-const COL_ROSE_CORAL = [251, 113, 133];
-const COL_PINK = [244, 63, 94];
-const COL_FUCHSIA = [236, 72, 153];
-const COL_ROSE_MAGENTA = [219, 39, 119];
-const COL_VELVET_CRIMSON_SPINE = [159, 18, 57];
-const COL_LIME_CORE = [206, 250, 112];
-const COL_LIME_STAR = [225, 253, 165];
-const COL_NECTARY = [236, 252, 203];
-const COL_SPECKLE_A = [156, 20, 62];
-const COL_SPECKLE_B = [122, 14, 46];
-const COL_SPECKLE_C = [88, 7, 30];
-
-const COL_ANTHER_DARK = [146, 64, 14];
-const COL_ANTHER_MID = [217, 119, 6];
-const COL_ANTHER_BRIGHT = [251, 191, 36];
+// Multi-palette Lily definitions: Pearl White Stargazer (default), Rose-Pink Stargazer, Golden-Amber Asiatic
+export const LILY_THEMES = {
+  white: {
+    key: "white",
+    petalKind: KIND_LILY_WHITE_PETAL,
+    outerEdge: [226, 232, 240],       // #e2e8f0 cool pearl margin shading
+    outerMid: [248, 250, 252],        // #f8fafc porcelain-white body
+    outerTip: [255, 255, 255],        // #ffffff crisp pearl-white rim
+    reverseSepal: [216, 234, 212],
+    veinTint: [253, 164, 175],        // #fda4af subtle blush veining
+    pastelEdge: [248, 250, 252],
+    blush: [253, 164, 175],           // #fda4af blush rose midrib feather
+    spineLow: [244, 114, 182],        // #f472b6 delicate rose midrib base
+    spineMid: [251, 146, 188],
+    spineHigh: [253, 164, 175],
+    spineCrease: [190, 18, 60],       // #be123c crimson midrib groove
+    throatTint: [244, 114, 182],
+    throatWeight: 0.42,
+    flameWidth: 0.27,                 // Narrow delicate rose midrib keeping petals unmistakably pearl-white
+    flameFeatherEnd: 0.72,
+    starCore: [206, 250, 112],
+    starMid: [225, 253, 165],
+    nectary: [236, 252, 203],
+    speckleCount: 52,
+    speckleMaxU: 0.56,
+    speckleMaxV: 0.44,
+    speckleA: [190, 18, 60],          // #be123c crimson speckles
+    speckleB: [159, 18, 57],
+    speckleC: [122, 14, 46],
+    antherDark: [180, 83, 9],         // #b45309 -> #f59e0b -> #fbbf24
+    antherMid: [245, 158, 11],
+    antherBright: [251, 191, 36],
+    budBase: [248, 250, 252],
+    budTip: [253, 164, 175],
+    bounceTint: [253, 210, 224],
+    sssTint: [240, 244, 255],
+  },
+  pink: {
+    key: "pink",
+    petalKind: KIND_LILY_PINK_PETAL,
+    outerEdge: [251, 207, 232],       // #fbcfe8 soft blush petal margin
+    outerMid: [255, 228, 238],
+    outerTip: [255, 241, 242],        // #fff1f2 blush-white tips
+    reverseSepal: [226, 240, 206],
+    veinTint: [244, 114, 182],
+    pastelEdge: [251, 207, 232],
+    blush: [244, 114, 182],           // #f472b6 sakura-pink blade
+    spineLow: [219, 39, 119],         // #db2777 deep rose-magenta
+    spineMid: [236, 72, 153],         // #ec4899 vibrant Stargazer pink
+    spineHigh: [244, 114, 182],
+    spineCrease: [136, 19, 55],       // #881337 deep crimson crease
+    throatTint: [190, 24, 93],
+    throatWeight: 0.78,
+    flameWidth: 0.84,                 // Rich wide sakura-pink/magenta blade flooding outward to blush margins
+    flameFeatherEnd: 0.88,
+    starCore: [206, 250, 112],
+    starMid: [225, 253, 165],
+    nectary: [236, 252, 203],
+    speckleCount: 74,
+    speckleMaxU: 0.68,
+    speckleMaxV: 0.56,
+    speckleA: [159, 18, 57],          // #9f1239 burgundy-crimson spots
+    speckleB: [136, 19, 55],          // #881337
+    speckleC: [88, 7, 30],
+    antherDark: [161, 98, 7],
+    antherMid: [234, 179, 8],
+    antherBright: [253, 224, 71],     // #fde047 bright gold stamens
+    budBase: [249, 168, 212],
+    budTip: [219, 39, 119],
+    bounceTint: [244, 148, 195],
+    sssTint: [255, 228, 242],
+  },
+  gold: {
+    key: "gold",
+    petalKind: KIND_LILY_GOLD_PETAL,
+    outerEdge: [253, 224, 71],        // #fde047 luminous sunlit gold outer body
+    outerMid: [254, 240, 138],        // #fef08a sunlit cream-gold highlights
+    outerTip: [254, 249, 195],
+    reverseSepal: [217, 232, 154],
+    veinTint: [217, 119, 6],          // #d97706 honey-amber veins
+    pastelEdge: [254, 240, 138],
+    blush: [251, 191, 36],            // #fbbf24 honey gold
+    spineLow: [217, 119, 6],          // #d97706 marigold amber throat
+    spineMid: [245, 158, 11],         // #f59e0b amber flame
+    spineHigh: [253, 224, 71],        // #fde047 sunlit gold
+    spineCrease: [180, 83, 9],        // warm amber midrib crease
+    throatTint: [217, 119, 6],
+    throatWeight: 0.72,
+    flameWidth: 0.78,                 // Rich honey-amber center diffusing smoothly into sunlit marigold petals
+    flameFeatherEnd: 0.88,
+    starCore: [214, 236, 102],
+    starMid: [246, 242, 148],
+    nectary: [254, 240, 138],
+    speckleCount: 64,
+    speckleMaxU: 0.62,
+    speckleMaxV: 0.50,
+    speckleA: [154, 52, 18],          // #9a3412 burnt-sienna freckles
+    speckleB: [132, 46, 16],
+    speckleC: [124, 45, 18],          // #7c2d12 deep sienna spots
+    antherDark: [154, 52, 18],
+    antherMid: [234, 88, 12],         // #ea580c rich copper-amber anthers
+    antherBright: [251, 191, 36],     // #fbbf24
+    budBase: [253, 224, 71],
+    budTip: [217, 119, 6],
+    bounceTint: [254, 215, 110],
+    sssTint: [255, 248, 200],
+  },
+};
 
 const TEX_U = 128;
 const TEX_V = 64;
 
-function createTepalTextureLUT(seed, isInner) {
+function createTepalTextureLUT(seed, isInner, theme = LILY_THEMES.white) {
   const tex = new Uint8Array(TEX_U * TEX_V * 4);
   const dots = [];
-  const count = 66;
+  const count = theme.speckleCount;
+  const maxU = theme.speckleMaxU;
+  const maxV = theme.speckleMaxV;
   for (let i = 0; i < count; i++) {
     const r1 = hash2D(i, 1, seed);
     const r2 = hash2D(i, 2, seed);
     const r3 = hash2D(i, 3, seed);
     const r4 = hash2D(i, 4, seed);
-    const u = 0.13 + Math.pow(r1, 0.88) * 0.53;
-    const bandHalfW = lerp(0.50, 0.25, smoothstep(0.16, 0.66, u));
+    const u = 0.13 + Math.pow(r1, 0.88) * (maxU - 0.13);
+    const bandHalfW = lerp(maxV * 0.92, maxV * 0.48, smoothstep(0.16, maxU, u));
     const sideSign = i % 2 === 0 ? 1 : -1;
     const latNorm = 0.12 + Math.pow(r2, 0.72) * 0.86;
-    const v = clamp(sideSign * latNorm * bandHalfW + (r4 - 0.5) * 0.06, -0.52, 0.52);
-    const sizeScale = 1 - 0.30 * smoothstep(0.24, 0.66, u);
+    const v = clamp(sideSign * latNorm * bandHalfW + (r4 - 0.5) * 0.06, -maxV, maxV);
+    const sizeScale = 1 - 0.30 * smoothstep(0.24, maxU, u);
     const radius = (0.022 + r3 * 0.017) * sizeScale;
     dots.push({ u, v, rSq: radius * radius, darkness: r4 });
   }
@@ -103,111 +195,112 @@ function createTepalTextureLUT(seed, isInner) {
       const v = ((iv + 0.5) / TEX_V) * 2 - 1;
       const absV = Math.abs(v);
 
-      const tipMix = smoothstep(0.18, 0.85, u * 0.55 + absV * 0.55);
-      let r = lerp(COL_IVORY[0], COL_WHITE[0], tipMix);
-      let g = lerp(COL_IVORY[1], COL_WHITE[1], tipMix);
-      let bCol = lerp(COL_IVORY[2], COL_WHITE[2], tipMix);
+      const midMix = smoothstep(0.14, 0.72, u * 0.58 + absV * 0.45);
+      const edgeRimMix = smoothstep(0.70, 0.98, absV);
+      let r = lerp(lerp(theme.outerMid[0], theme.outerTip[0], midMix), theme.outerEdge[0], edgeRimMix * 0.65);
+      let g = lerp(lerp(theme.outerMid[1], theme.outerTip[1], midMix), theme.outerEdge[1], edgeRimMix * 0.65);
+      let bCol = lerp(lerp(theme.outerMid[2], theme.outerTip[2], midMix), theme.outerEdge[2], edgeRimMix * 0.65);
 
       if (u > 0.14 && u < 0.94 && absV > 0.12 && absV < 0.92) {
         const fanCoord = (absV / (0.38 + 0.62 * u)) * 28;
         const veinWave = Math.pow(0.5 + 0.5 * Math.cos(fanCoord), 6);
-        const veinVis = veinWave * (1 - smoothstep(0.65, 0.95, u)) * 0.16;
-        r = lerp(r, COL_BLUSH[0], veinVis);
-        g = lerp(g, COL_BLUSH[1], veinVis);
-        bCol = lerp(bCol, COL_BLUSH[2], veinVis);
+        const veinVis = veinWave * (1 - smoothstep(0.65, 0.95, u)) * 0.20;
+        r = lerp(r, theme.veinTint[0], veinVis);
+        g = lerp(g, theme.veinTint[1], veinVis);
+        bCol = lerp(bCol, theme.veinTint[2], veinVis);
       }
 
-      const lenNorm = smoothstep(0.86, 0.14, u);
-      const flameHalfW = (isInner ? 0.56 : 0.52) * Math.pow(Math.max(lenNorm, 0), 0.42);
-      if (u > 0.06 && u < 0.86 && absV < flameHalfW) {
+      const lenNorm = smoothstep(theme.flameFeatherEnd, 0.12, u);
+      const flameHalfW = (isInner ? theme.flameWidth + 0.05 : theme.flameWidth) * Math.pow(Math.max(lenNorm, 0), 0.44);
+      if (u > 0.06 && u < theme.flameFeatherEnd && absV < flameHalfW) {
         const wFrac = absV / Math.max(flameHalfW, 0.01);
-        const uAlong = smoothstep(0.12, 0.84, u);
+        const uAlong = smoothstep(0.12, theme.flameFeatherEnd - 0.02, u);
         let spineR, spineG, spineB;
         if (uAlong < 0.36) {
           const t = uAlong / 0.36;
-          spineR = lerp(COL_ROSE_MAGENTA[0], COL_FUCHSIA[0], t);
-          spineG = lerp(COL_ROSE_MAGENTA[1], COL_FUCHSIA[1], t);
-          spineB = lerp(COL_ROSE_MAGENTA[2], COL_FUCHSIA[2], t);
+          spineR = lerp(theme.spineLow[0], theme.spineMid[0], t);
+          spineG = lerp(theme.spineLow[1], theme.spineMid[1], t);
+          spineB = lerp(theme.spineLow[2], theme.spineMid[2], t);
         } else if (uAlong < 0.72) {
           const t = (uAlong - 0.36) / 0.36;
-          spineR = lerp(COL_FUCHSIA[0], COL_PINK[0], t);
-          spineG = lerp(COL_FUCHSIA[1], COL_PINK[1], t);
-          spineB = lerp(COL_FUCHSIA[2], COL_PINK[2], t);
+          spineR = lerp(theme.spineMid[0], theme.spineHigh[0], t);
+          spineG = lerp(theme.spineMid[1], theme.spineHigh[1], t);
+          spineB = lerp(theme.spineMid[2], theme.spineHigh[2], t);
         } else {
           const t = (uAlong - 0.72) / 0.28;
-          spineR = lerp(COL_PINK[0], COL_ROSE_CORAL[0], t);
-          spineG = lerp(COL_PINK[1], COL_ROSE_CORAL[1], t);
-          spineB = lerp(COL_PINK[2], COL_ROSE_CORAL[2], t);
+          spineR = lerp(theme.spineHigh[0], theme.blush[0], t);
+          spineG = lerp(theme.spineHigh[1], theme.blush[1], t);
+          spineB = lerp(theme.spineHigh[2], theme.blush[2], t);
         }
 
         let flameR, flameG, flameB, blendW;
-        if (wFrac < 0.48) {
-          const t = smoothstep(0.10, 0.48, wFrac);
-          flameR = lerp(spineR, COL_BLUSH[0], t * 0.36);
-          flameG = lerp(spineG, COL_BLUSH[1], t * 0.36);
-          flameB = lerp(spineB, COL_BLUSH[2], t * 0.36);
+        if (wFrac < 0.50) {
+          const t = smoothstep(0.10, 0.50, wFrac);
+          flameR = lerp(spineR, theme.blush[0], t * 0.40);
+          flameG = lerp(spineG, theme.blush[1], t * 0.40);
+          flameB = lerp(spineB, theme.blush[2], t * 0.40);
           blendW = 0.98 - 0.06 * t;
         } else {
-          const t = smoothstep(0.48, 1.0, wFrac);
-          flameR = lerp(COL_BLUSH[0], COL_PASTEL_BLUSH[0], t);
-          flameG = lerp(COL_BLUSH[1], COL_PASTEL_BLUSH[1], t);
-          flameB = lerp(COL_BLUSH[2], COL_PASTEL_BLUSH[2], t);
+          const t = smoothstep(0.50, 1.0, wFrac);
+          flameR = lerp(theme.blush[0], theme.pastelEdge[0], t);
+          flameG = lerp(theme.blush[1], theme.pastelEdge[1], t);
+          flameB = lerp(theme.blush[2], theme.pastelEdge[2], t);
           blendW = 0.92 * (1 - smoothstep(0.50, 0.99, wFrac));
         }
-        const tipFeather = smoothstep(0.86, 0.72, u);
+        const tipFeather = smoothstep(theme.flameFeatherEnd, theme.flameFeatherEnd - 0.14, u);
         blendW *= tipFeather;
         r = lerp(r, flameR, blendW);
         g = lerp(g, flameG, blendW);
         bCol = lerp(bCol, flameB, blendW);
       }
 
-      if (u > 0.10 && u < 0.36 && absV < 0.48) {
-        const thU = smoothstep(0.10, 0.18, u) * smoothstep(0.36, 0.22, u);
+      if (u > 0.10 && u < 0.38 && absV < 0.48) {
+        const thU = smoothstep(0.10, 0.18, u) * smoothstep(0.38, 0.22, u);
         const thV = 1 - smoothstep(0.16, 0.48, absV);
-        const thMix = thU * thV * 0.72;
-        r = lerp(r, COL_ROSE_MAGENTA[0], thMix * 0.48);
-        g = lerp(g, COL_ROSE_MAGENTA[1], thMix * 0.48);
-        bCol = lerp(bCol, COL_ROSE_MAGENTA[2], thMix * 0.48);
+        const thMix = thU * thV * theme.throatWeight;
+        r = lerp(r, theme.throatTint[0], thMix * 0.56);
+        g = lerp(g, theme.throatTint[1], thMix * 0.56);
+        bCol = lerp(bCol, theme.throatTint[2], thMix * 0.56);
       }
 
-      let kind = KIND_PETAL;
+      let kind = theme.petalKind;
       if (absV < 0.045 && u > 0.22 && u < 0.86) {
         const spineEdge = 1 - absV / 0.045;
-        const uFade = smoothstep(0.22, 0.30, u) * smoothstep(0.86, 0.76, u);
-        const coreCol = u < 0.55 ? COL_VELVET_CRIMSON_SPINE : COL_FUCHSIA;
+        const uFade = smoothstep(0.22, 0.30, u) * smoothstep(0.86, 0.74, u);
+        const coreCol = u < 0.55 ? theme.spineCrease : theme.spineLow;
         r = lerp(r, coreCol[0], spineEdge * uFade * 0.68);
         g = lerp(g, coreCol[1], spineEdge * uFade * 0.68);
         bCol = lerp(bCol, coreCol[2], spineEdge * uFade * 0.68);
         kind = KIND_MIDRIB;
       } else if (absV >= 0.045 && absV < 0.10 && u > 0.24 && u < 0.84) {
         const crest = smoothstep(0.10, 0.055, absV) * smoothstep(0.84, 0.72, u) * 0.26;
-        r = lerp(r, COL_WHITE[0], crest);
-        g = lerp(g, COL_WHITE[1], crest);
-        bCol = lerp(bCol, COL_WHITE[2], crest);
+        r = lerp(r, theme.outerTip[0], crest);
+        g = lerp(g, theme.outerTip[1], crest);
+        bCol = lerp(bCol, theme.outerTip[2], crest);
       }
 
-      const starReachU = 0.37 - absV * 0.46;
-      if (u < starReachU && absV < 0.45) {
+      const starReachU = 0.34 - absV * 0.44;
+      if (u < starReachU && absV < 0.42) {
         const uStar = 1 - smoothstep(0.05, Math.max(0.08, starReachU), u);
-        const vStar = 1 - smoothstep(0.04, 0.30 + (1 - clamp(u / 0.24, 0, 1)) * 0.15, absV);
+        const vStar = 1 - smoothstep(0.04, 0.28 + (1 - clamp(u / 0.24, 0, 1)) * 0.14, absV);
         const starMix = clamp(uStar * (0.50 + 0.50 * vStar), 0, 1);
-        const tTone = smoothstep(0.04, 0.34, u);
-        const lr = lerp(COL_LIME_CORE[0], lerp(COL_LIME_STAR[0], COL_NECTARY[0], 0.45), tTone);
-        const lg = lerp(COL_LIME_CORE[1], lerp(COL_LIME_STAR[1], COL_NECTARY[1], 0.45), tTone);
-        const lb = lerp(COL_LIME_CORE[2], lerp(COL_LIME_STAR[2], COL_NECTARY[2], 0.45), tTone);
-        r = lerp(r, lr, starMix * 0.98);
-        g = lerp(g, lg, starMix * 0.98);
-        bCol = lerp(bCol, lb, starMix * 0.98);
+        const tTone = smoothstep(0.04, 0.32, u);
+        const lr = lerp(theme.starCore[0], lerp(theme.starMid[0], theme.nectary[0], 0.45), tTone);
+        const lg = lerp(theme.starCore[1], lerp(theme.starMid[1], theme.nectary[1], 0.45), tTone);
+        const lb = lerp(theme.starCore[2], lerp(theme.starMid[2], theme.nectary[2], 0.45), tTone);
+        r = lerp(r, lr, starMix * 0.96);
+        g = lerp(g, lg, starMix * 0.96);
+        bCol = lerp(bCol, lb, starMix * 0.96);
         if (absV < 0.075 && u > 0.06) kind = KIND_MIDRIB;
       }
 
-      if (u > 0.12 && u < 0.66 && absV < 0.54) {
+      if (u > 0.12 && u < maxU && absV < maxV) {
         for (let d = 0; d < dots.length; d++) {
           const sp = dots[d];
           const du = u - sp.u;
           const dv = (v - sp.v) * 0.72;
           if (du * du + dv * dv < sp.rSq) {
-            const cA = sp.darkness > 0.55 ? COL_SPECKLE_C : sp.darkness > 0.25 ? COL_SPECKLE_B : COL_SPECKLE_A;
+            const cA = sp.darkness > 0.55 ? theme.speckleC : sp.darkness > 0.25 ? theme.speckleB : theme.speckleA;
             r = cA[0];
             g = cA[1];
             bCol = cA[2];
@@ -217,7 +310,7 @@ function createTepalTextureLUT(seed, isInner) {
         }
       }
 
-      const rimFalloff = 1 - (isInner ? 0.09 : 0.07) * smoothstep(0.84, 0.99, absV);
+      const rimFalloff = 1 - (isInner ? 0.08 : 0.06) * smoothstep(0.84, 0.99, absV);
       const p = ((iu * TEX_V) + iv) * 4;
       tex[p] = clamp(r * rimFalloff, 0, 255) | 0;
       tex[p + 1] = clamp(g * rimFalloff, 0, 255) | 0;
@@ -388,18 +481,37 @@ const LILY_LEAVES = [
   { stemIndex: 2, t: 0.54, side: 1, yaw: -0.10, len: 0.19, width: 0.046, droop: 0.08, delay: 1.40 },
 ];
 
-const BLOOM_TEXTURES = LILY_BLOOMS.map((b) =>
-  Array.from({ length: 6 }, (_, p) =>
-    createTepalTextureLUT(b.seed * 19 + p * 37, p % 2 === 1)
-  )
-);
+const BOUQUET_BLOOM_COLORS = ["pink", "white", "gold", "pink", "white"];
+const BOUQUET_BUD_COLORS = ["pink", "gold"];
 
-export function createScene(eng) {
+const BLOOM_TEXTURES_BY_THEME = {
+  white: LILY_BLOOMS.map((b) =>
+    Array.from({ length: 6 }, (_, p) => createTepalTextureLUT(b.seed * 19 + p * 37, p % 2 === 1, LILY_THEMES.white))
+  ),
+  pink: LILY_BLOOMS.map((b) =>
+    Array.from({ length: 6 }, (_, p) => createTepalTextureLUT(b.seed * 19 + p * 37, p % 2 === 1, LILY_THEMES.pink))
+  ),
+  gold: LILY_BLOOMS.map((b) =>
+    Array.from({ length: 6 }, (_, p) => createTepalTextureLUT(b.seed * 19 + p * 37, p % 2 === 1, LILY_THEMES.gold))
+  ),
+};
+
+export function createScene(eng, variantKey = "white") {
   const {
     cam, rotOut, projOut, bezOut, nTmp, anchorPosTmp, shadeOut,
     meshWX, meshWY, meshWZ, meshPX, meshPY, meshPZ, meshNX, meshNY, meshNZ, meshU, meshV,
     tubeLX, tubeLY, tubeLZ, tubeMX, tubeMY, tubeMZ, tubeRX, tubeRY, tubeRZ, tubeT,
   } = eng;
+
+  const isMixed = variantKey === "bouquet";
+  const singleTheme = LILY_THEMES[variantKey] || LILY_THEMES.white;
+  const bloomThemes = LILY_BLOOMS.map((_, idx) =>
+    isMixed ? LILY_THEMES[BOUQUET_BLOOM_COLORS[idx % BOUQUET_BLOOM_COLORS.length]] : singleTheme
+  );
+  const budThemes = LILY_BUDS.map((_, idx) =>
+    isMixed ? LILY_THEMES[BOUQUET_BUD_COLORS[idx % BOUQUET_BUD_COLORS.length]] : singleTheme
+  );
+  const activeBloomTextures = LILY_BLOOMS.map((_, idx) => BLOOM_TEXTURES_BY_THEME[bloomThemes[idx].key][idx]);
 
   const stemSprings = createSpringArray(LILY_STEMS.length);
   const budSprings = new Float32Array(LILY_BUDS.length * B_STRIDE);
@@ -431,6 +543,7 @@ export function createScene(eng) {
   const _anchorTan = new Float32Array(3);
 
   let _bA = 0, _bB = 0, _bC = 0;
+  let _activeBudTheme = singleTheme;
   function shadeBudHoisted(w0, w1, w2) {
     const a = _bA, b = _bB, c = _bC;
     const u = w0 * meshU[a] + w1 * meshU[b] + w2 * meshU[c];
@@ -446,30 +559,31 @@ export function createScene(eng) {
     const diff = clamp((vnx * KEY_DIR[0] + vny * KEY_DIR[1] + vnz * KEY_DIR[2] + 0.48) / 1.48, 0.28, 1.0);
     const seam = Math.pow(0.5 + 0.5 * Math.cos(theta * 3 + Math.PI), 6);
     const stripe = 0.5 + 0.5 * Math.cos(theta * 6);
-    const pinkMix = smoothstep(0.18, 0.74, u + stripe * 0.08);
+    const tipMix = smoothstep(0.18, 0.74, u + stripe * 0.08);
 
     const gr = lerp(COL_STEM_DEEP[0], COL_STEM_HIGH[0], 0.58);
     const gg = lerp(COL_STEM_DEEP[1], COL_STEM_HIGH[1], 0.58);
     const gb = lerp(COL_STEM_DEEP[2], COL_STEM_HIGH[2], 0.58);
 
     const pt = smoothstep(0.52, 0.94, u);
-    const pr = lerp(COL_BLUSH[0], COL_ROSE_MAGENTA[0], pt);
-    const pg = lerp(COL_BLUSH[1], COL_ROSE_MAGENTA[1], pt);
-    const pb = lerp(COL_BLUSH[2], COL_ROSE_MAGENTA[2], pt);
+    const pr = lerp(_activeBudTheme.budBase[0], _activeBudTheme.budTip[0], pt);
+    const pg = lerp(_activeBudTheme.budBase[1], _activeBudTheme.budTip[1], pt);
+    const pb = lerp(_activeBudTheme.budBase[2], _activeBudTheme.budTip[2], pt);
 
     const seamShade = 1 - seam * 0.34;
     const s = (0.48 + 0.62 * diff) * seamShade;
-    shadeOut[0] = clamp(lerp(gr, pr, pinkMix) * s, 0, 255);
-    shadeOut[1] = clamp(lerp(gg, pg, pinkMix) * s, 0, 255);
-    shadeOut[2] = clamp(lerp(gb, pb, pinkMix) * s, 0, 255);
+    shadeOut[0] = clamp(lerp(gr, pr, tipMix) * s, 0, 255);
+    shadeOut[1] = clamp(lerp(gg, pg, tipMix) * s, 0, 255);
+    shadeOut[2] = clamp(lerp(gb, pb, tipMix) * s, 0, 255);
     shadeOut[3] = 255;
     shadeOut[4] = KIND_BUD;
     shadeOut[5] = Math.atan2(-vny, vnx);
     return true;
   }
 
-  function drawBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0) {
+  function drawBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0, theme = singleTheme) {
     if (swellGrow <= 0.04) return;
+    _activeBudTheme = theme;
     const len = spec.length * (0.42 + 0.58 * swellGrow);
     const maxR = spec.radius * (0.46 + 0.54 * swellGrow);
     const socketCollarR = 0.0086 * clamp(swellGrow * 2.2, 0.45, 1.0);
@@ -526,14 +640,15 @@ export function createScene(eng) {
 
   let _tA = 0, _tB = 0, _tC = 0;
   let _tIsInner = false, _tDirAngle = 0, _tClosedBlend = 0, _tTex = null;
+  let _activeBloomTheme = singleTheme;
 
   function shadeCupHoisted(w0) {
     const m = smoothstep(0.15, 0.85, w0);
-    shadeOut[0] = lerp(COL_ROSE_MAGENTA[0], COL_LIME_CORE[0], m);
-    shadeOut[1] = lerp(COL_ROSE_MAGENTA[1], COL_LIME_CORE[1], m);
-    shadeOut[2] = lerp(COL_ROSE_MAGENTA[2], COL_LIME_CORE[2], m);
+    shadeOut[0] = lerp(_activeBloomTheme.throatTint[0], _activeBloomTheme.starCore[0], m);
+    shadeOut[1] = lerp(_activeBloomTheme.throatTint[1], _activeBloomTheme.starCore[1], m);
+    shadeOut[2] = lerp(_activeBloomTheme.throatTint[2], _activeBloomTheme.starCore[2], m);
     shadeOut[3] = 255;
-    shadeOut[4] = KIND_PETAL;
+    shadeOut[4] = _activeBloomTheme.petalKind;
     shadeOut[5] = 0;
     return true;
   }
@@ -547,14 +662,14 @@ export function createScene(eng) {
     else if (_anSideMode === 2) v = w1 + w2;
     else v = w1;
     const hi = clamp(0.95 - (v < 0 ? -v : v) * 0.42 - Math.abs(u - 0.42) * 0.28, 0.38, 1);
-    let r = lerp(COL_ANTHER_DARK[0], COL_ANTHER_MID[0], hi);
-    let g = lerp(COL_ANTHER_DARK[1], COL_ANTHER_MID[1], hi);
-    let b = lerp(COL_ANTHER_DARK[2], COL_ANTHER_MID[2], hi);
+    let r = lerp(_activeBloomTheme.antherDark[0], _activeBloomTheme.antherMid[0], hi);
+    let g = lerp(_activeBloomTheme.antherDark[1], _activeBloomTheme.antherMid[1], hi);
+    let b = lerp(_activeBloomTheme.antherDark[2], _activeBloomTheme.antherMid[2], hi);
     if (hi > 0.54) {
       const k = (hi - 0.54) * 2.15;
-      r = lerp(r, COL_ANTHER_BRIGHT[0], k);
-      g = lerp(g, COL_ANTHER_BRIGHT[1], k);
-      b = lerp(b, COL_ANTHER_BRIGHT[2], k);
+      r = lerp(r, _activeBloomTheme.antherBright[0], k);
+      g = lerp(g, _activeBloomTheme.antherBright[1], k);
+      b = lerp(b, _activeBloomTheme.antherBright[2], k);
     }
     shadeOut[0] = r; shadeOut[1] = g; shadeOut[2] = b;
     shadeOut[3] = 255;
@@ -596,9 +711,9 @@ export function createScene(eng) {
         ? _tClosedBlend * (0.45 + 0.55 * (1 - u * 0.35))
         : smoothstep(0.62, 0.10, u) * 0.85;
       const extPink = smoothstep(0.20, 0.78, u);
-      const er = lerp(COL_REVERSE_SEPAL[0], COL_BLUSH[0], extPink);
-      const eg = lerp(COL_REVERSE_SEPAL[1], COL_BLUSH[1], extPink);
-      const eb = lerp(COL_REVERSE_SEPAL[2], COL_BLUSH[2], extPink);
+      const er = lerp(_activeBloomTheme.reverseSepal[0], _activeBloomTheme.blush[0], extPink);
+      const eg = lerp(_activeBloomTheme.reverseSepal[1], _activeBloomTheme.blush[1], extPink);
+      const eb = lerp(_activeBloomTheme.reverseSepal[2], _activeBloomTheme.blush[2], extPink);
       r = lerp(r, er, extMix);
       g = lerp(g, eg, extMix);
       bCol = lerp(bCol, eb, extMix);
@@ -614,9 +729,9 @@ export function createScene(eng) {
     const throatBounce = clamp(1 - u * 2.3, 0, 1) * 0.20;
 
     const lit = clamp(0.84 + 0.22 * keyDot, 0.82, 1.08);
-    r = r * lit + 245 * sss * 0.20 + 244 * throatBounce * 0.08;
-    g = g * lit + 235 * sss * 0.18 + 185 * throatBounce * 0.06;
-    bCol = bCol * lit + 250 * sss * 0.22 + 215 * throatBounce * 0.08;
+    r = r * lit + _activeBloomTheme.sssTint[0] * sss * 0.20 + _activeBloomTheme.bounceTint[0] * throatBounce * 0.08;
+    g = g * lit + _activeBloomTheme.sssTint[1] * sss * 0.18 + _activeBloomTheme.bounceTint[1] * throatBounce * 0.06;
+    bCol = bCol * lit + _activeBloomTheme.sssTint[2] * sss * 0.22 + _activeBloomTheme.bounceTint[2] * throatBounce * 0.08;
 
     shadeOut[0] = clamp(r, 0, 255);
     shadeOut[1] = clamp(g, 0, 255);
@@ -629,6 +744,7 @@ export function createScene(eng) {
 
   function drawLilyBloom(bloomIdx, wx0, wy0, wz0, spec, openProgress, windPitch, windYaw, time) {
     if (openProgress <= 0.01) return;
+    _activeBloomTheme = bloomThemes[bloomIdx];
 
     const scale = spec.scale;
     const pitchBlend = smoothstep(0.02, 0.62, openProgress);
@@ -657,7 +773,7 @@ export function createScene(eng) {
     const uSegs = 8;
     const vSegs = 5;
     const stride = vSegs + 1;
-    const bloomTextures = BLOOM_TEXTURES[bloomIdx];
+    const bloomTextures = activeBloomTextures[bloomIdx];
 
     for (let p = 0; p < 6; p++) {
       const isInner = p % 2 === 1;
@@ -1125,7 +1241,7 @@ export function createScene(eng) {
 
       const swellGrow = easeOutCubic(clamp((time - bud.swellDelay) / bud.swellDuration, 0, 1));
       const bx = budSocketPos[i][0], by = budSocketPos[i][1], bz = budSocketPos[i][2];
-      drawBud(bx, by, bz, bud, swellGrow, budWindPitch[i], budWindYaw[i], budRollOffset[i]);
+      drawBud(bx, by, bz, bud, swellGrow, budWindPitch[i], budWindYaw[i], budRollOffset[i], budThemes[i]);
 
       eng.projectToScreenInto(bx, by, bz, projOut);
       eng.pushAnchor({
@@ -1192,7 +1308,9 @@ export function createScene(eng) {
             },
             preBudGrow,
             windPitch,
-            windYaw
+            windYaw,
+            0,
+            bloomThemes[i]
           );
         }
       } else {
