@@ -52,19 +52,43 @@
       }
 
       /* Bouquet Presets Bottom Dock & Custom Florist Builder Drawer */
+      .color-switcher-dock:not(.is-visible),
+      .color-switcher-dock:not(.is-visible) .flower-switcher,
+      .color-switcher-dock:not(.is-visible) .flower-tab {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+      .color-switcher-dock.is-visible {
+        display: flex;
+        visibility: visible;
+        opacity: 1;
+        pointer-events: auto;
+      }
       .bouquet-dock {
         position: fixed;
         z-index: 32;
         left: 50%;
         bottom: max(22px, env(safe-area-inset-bottom));
         transform: translateX(-50%) translateY(8px);
+        display: none;
         opacity: 0;
+        visibility: hidden;
         pointer-events: none;
         transition: opacity 220ms ease, transform 220ms ease;
         max-width: calc(100vw - 16px);
       }
+      .bouquet-dock:not(.is-visible),
+      .bouquet-dock:not(.is-visible) .flower-switcher,
+      .bouquet-dock:not(.is-visible) .flower-tab {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
       .bouquet-dock.is-visible {
+        display: block;
         opacity: 1;
+        visibility: visible;
         transform: translateX(-50%) translateY(0);
         pointer-events: auto;
       }
@@ -111,7 +135,7 @@
         bottom: 84px;
         width: 358px;
         max-height: min(68vh, 560px);
-        display: flex;
+        display: none;
         flex-direction: column;
         background: rgba(10, 10, 14, 0.88);
         backdrop-filter: blur(14px);
@@ -122,11 +146,19 @@
         color: #f8f4ec;
         font-family: inherit;
         opacity: 0;
+        visibility: hidden;
         pointer-events: none;
         transform: translateY(10px) scale(0.985);
         transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
       }
+      .florist-drawer:not(.is-open) {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
       .florist-drawer.is-open {
+        display: flex;
+        visibility: visible;
         opacity: 1;
         pointer-events: auto;
         transform: translateY(0) scale(1);
@@ -369,10 +401,10 @@
     <div id="color-switcher-dock" class="color-switcher-dock" aria-hidden="true">
       <nav id="carnation-color-switcher" class="flower-switcher flower-switcher--color" aria-label="Flower color selector"></nav>
     </div>
-    <div id="bouquet-dock" class="bouquet-dock" aria-hidden="true">
+    <div id="bouquet-dock" class="bouquet-dock" aria-hidden="true" hidden>
       <nav id="bouquet-preset-switcher" class="flower-switcher bouquet-switcher" aria-label="Bouquet preset selector"></nav>
     </div>
-    <aside id="bouquet-builder-drawer" class="florist-drawer" aria-hidden="true" aria-label="Custom bouquet builder"></aside>
+    <aside id="bouquet-builder-drawer" class="florist-drawer" aria-hidden="true" aria-label="Custom bouquet builder" hidden></aside>
     <aside id="flower-passkey-slip" class="flower-passkey-slip" hidden>
       <p class="flower-passkey-message" role="status"></p>
       <button type="button" class="flower-passkey-copy" aria-live="polite">[ copy ]</button>

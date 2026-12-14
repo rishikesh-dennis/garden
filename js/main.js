@@ -676,15 +676,21 @@ let switchTimer = 0;
 let pendingModeId = null;
 
 function setBuilderDrawerOpen(open) {
-  builderDrawerOpen = !!open;
+  const activeMode = pendingModeId || (flora.getMode ? flora.getMode() : null);
+  const nextOpen = !!open && isBouquetMode(activeMode);
+  builderDrawerOpen = nextOpen;
   if (builderDrawerEl) {
-    builderDrawerEl.classList.toggle("is-open", builderDrawerOpen);
-    builderDrawerEl.setAttribute("aria-hidden", builderDrawerOpen ? "false" : "true");
+    builderDrawerEl.classList.toggle("is-open", nextOpen);
+    builderDrawerEl.hidden = !nextOpen;
+    builderDrawerEl.setAttribute("aria-hidden", nextOpen ? "false" : "true");
+    builderDrawerEl.style.display = nextOpen ? "flex" : "none";
+    builderDrawerEl.style.visibility = nextOpen ? "visible" : "hidden";
+    builderDrawerEl.style.pointerEvents = nextOpen ? "auto" : "none";
   }
   if (bouquetBuilderBtn) {
-    bouquetBuilderBtn.classList.toggle("is-open", builderDrawerOpen);
-    bouquetBuilderBtn.setAttribute("aria-expanded", builderDrawerOpen ? "true" : "false");
-    bouquetBuilderBtn.textContent = builderDrawerOpen ? "[ ✿ build yours ▴ ]" : "[ ✿ build yours ▾ ]";
+    bouquetBuilderBtn.classList.toggle("is-open", nextOpen);
+    bouquetBuilderBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+    bouquetBuilderBtn.textContent = nextOpen ? "[ ✿ build yours ▴ ]" : "[ ✿ build yours ▾ ]";
   }
 }
 
@@ -866,13 +872,24 @@ function syncSwitcherUI(activeId, { immediate = false } = {}) {
   }
 
   if (colorDockEl) {
+    colorDockEl.hidden = !showColorBar;
     colorDockEl.classList.toggle("is-visible", showColorBar);
     colorDockEl.setAttribute("aria-hidden", showColorBar ? "false" : "true");
+    colorDockEl.style.display = showColorBar ? "flex" : "none";
+    colorDockEl.style.visibility = showColorBar ? "visible" : "hidden";
+    colorDockEl.style.pointerEvents = showColorBar ? "auto" : "none";
   }
 
   if (bouquetDockEl) {
+    bouquetDockEl.hidden = !inBouquet;
     bouquetDockEl.classList.toggle("is-visible", inBouquet);
     bouquetDockEl.setAttribute("aria-hidden", inBouquet ? "false" : "true");
+    bouquetDockEl.style.display = inBouquet ? "block" : "none";
+    bouquetDockEl.style.visibility = inBouquet ? "visible" : "hidden";
+    bouquetDockEl.style.pointerEvents = inBouquet ? "auto" : "none";
+  }
+  if (!inBouquet) {
+    setBuilderDrawerOpen(false);
   }
   if (inBouquet) {
     syncBouquetUI({ updateSub: false });
@@ -1056,6 +1073,11 @@ if (switcherEl) {
     bouquetBuilderBtn.setAttribute("aria-pressed", "false");
     bouquetBuilderBtn.setAttribute("aria-expanded", "false");
     wirePillButton(bouquetBuilderBtn, () => {
+      const currentMode = pendingModeId || (flora.getMode ? flora.getMode() : null);
+      if (!isBouquetMode(currentMode)) {
+        setBuilderDrawerOpen(false);
+        return;
+      }
       const nextOpen = !builderDrawerOpen;
       if (nextOpen) {
         const bCtrl = flora.getBouquetController ? flora.getBouquetController() : null;
@@ -1273,6 +1295,7 @@ if (switcherEl) {
   if (flora.setMode) {
     flora.setMode(initialMode);
   }
+  setBuilderDrawerOpen(false);
   syncSwitcherUI(flora.getMode ? flora.getMode() : initialMode, { immediate: true });
 }
 
