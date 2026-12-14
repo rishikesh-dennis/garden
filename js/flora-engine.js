@@ -1472,7 +1472,6 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
       interaction.orbitPitch = orbitPitch;
       interaction.orbitYawVel = orbitYawVel;
       interaction.orbitPitchVel = orbitPitchVel;
-      interaction.sampleFloraHit = sampleFloraHit;
     }
     syncCameraTrig();
 
@@ -2099,117 +2098,6 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     orbitSpringZero = true;
   }
 
-  const floraHitOut = {
-    hit: false,
-    petalHits: 0,
-    foliageHits: 0,
-    floretHits: 0,
-    localCoverage: 0,
-    foliageRatio: 0.35,
-    anchorCount: 0,
-    floretCount: 0,
-    _petal: 0,
-    _foliage: 0,
-    _floret: 0,
-    _visited: 0,
-  };
-
-  function sampleFloraPoint(sx, sy, hitRadiusPx) {
-    if (!bufW || !bufH || !cellW || !cellH || aBuf.length === 0) return;
-    if (!Number.isFinite(sx) || !Number.isFinite(sy)) return;
-    const cx = sx / cellW;
-    const cy = sy / cellH;
-    const rxCells = Math.max(2, Math.ceil(hitRadiusPx / cellW));
-    const ryCells = Math.max(2, Math.ceil(hitRadiusPx / cellH));
-    const c0 = Math.max(0, Math.floor(cx) - rxCells);
-    const c1 = Math.min(bufW - 1, Math.floor(cx) + rxCells);
-    const r0 = Math.max(0, Math.floor(cy) - ryCells);
-    const r1 = Math.min(bufH - 1, Math.floor(cy) + ryCells);
-    const rSq = hitRadiusPx * hitRadiusPx;
-
-    let visited = 0;
-    for (let py = r0; py <= r1; py++) {
-      const dyPx = (py + 0.5) * cellH - sy;
-      const dySq = dyPx * dyPx;
-      if (dySq > rSq) continue;
-      const rowOff = py * bufW;
-      for (let px = c0; px <= c1; px++) {
-        const dxPx = (px + 0.5) * cellW - sx;
-        if (dxPx * dxPx + dySq > rSq) continue;
-        visited++;
-        const idx = rowOff + px;
-        if (aBuf[idx] < 24) continue;
-        const kd = kindBuf[idx];
-        if (kd === KIND_BG || kd === KIND_WRAP || kd === KIND_RIBBON) continue;
-        if (kd === KIND_STEM || kd === KIND_LEAF || kd === KIND_CALYX) {
-          floraHitOut._foliage++;
-        } else {
-          floraHitOut._petal++;
-        }
-      }
-    }
-    floraHitOut._visited += visited;
-
-    if (floretCount > 0) {
-      const flRSq = (hitRadiusPx + 5) * (hitRadiusPx + 5);
-      const invScale = 1 / GLYPH_SCALE;
-      for (let i = 0; i < floretCount; i++) {
-        if (floretVis[i] === 0) continue;
-        const fx = floretSX[i] * invScale;
-        const fy = floretSY[i] * invScale;
-        const dx = fx - sx;
-        const dy = fy - sy;
-        if (dx * dx + dy * dy <= flRSq) {
-          floraHitOut._floret++;
-        }
-      }
-    }
-
-    if (floraHitOut._petal === 0 && floraHitOut._foliage === 0 && floraHitOut._floret === 0) {
-      for (let i = 0; i < cachedBloomAnchors.length; i++) {
-        const a = cachedBloomAnchors[i];
-        if (a.kind === "bud" || (a.openProgress ?? 1) <= 0.35) continue;
-        const cupR = Math.min(hitRadiusPx * 1.4, (a.scale || 80) * 0.28);
-        const dx = sx - a.screenX;
-        const dy = sy - a.screenY;
-        if (dx * dx + dy * dy <= cupR * cupR) {
-          floraHitOut._petal++;
-          break;
-        }
-      }
-    }
-  }
-
-  function sampleFloraHit(x, y, prevX, prevY, hitRadiusPx = 18) {
-    floraHitOut._petal = 0;
-    floraHitOut._foliage = 0;
-    floraHitOut._floret = 0;
-    floraHitOut._visited = 0;
-
-    sampleFloraPoint(x, y, hitRadiusPx);
-    if (Number.isFinite(prevX) && Number.isFinite(prevY)) {
-      const stepDist = Math.hypot(x - prevX, y - prevY);
-      if (stepDist > hitRadiusPx * 1.1) {
-        sampleFloraPoint((x + prevX) * 0.5, (y + prevY) * 0.5, hitRadiusPx);
-      }
-    }
-
-    const totalHits = floraHitOut._petal + floraHitOut._foliage + floraHitOut._floret;
-    floraHitOut.hit = totalHits > 0;
-    floraHitOut.petalHits = floraHitOut._petal;
-    floraHitOut.foliageHits = floraHitOut._foliage;
-    floraHitOut.floretHits = floraHitOut._floret;
-    floraHitOut.localCoverage = floraHitOut._visited > 0
-      ? clamp((floraHitOut._petal + floraHitOut._foliage) / floraHitOut._visited + (floraHitOut._floret > 0 ? 0.12 : 0), 0, 1)
-      : (floraHitOut._floret > 0 ? 0.25 : 0);
-    floraHitOut.foliageRatio = totalHits > 0
-      ? clamp(floraHitOut._foliage / totalHits, 0.15, 0.88)
-      : 0.35;
-    floraHitOut.anchorCount = cachedBloomAnchors.length;
-    floraHitOut.floretCount = floretCount;
-    return floraHitOut;
-  }
-
   function getOrbit() {
     return { orbitYaw, orbitPitch, orbitYawVel, orbitPitchVel };
   }
@@ -2265,7 +2153,6 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     computeHullBounds,
     getOrbit,
     getBloomAnchors,
-    sampleFloraHit,
     getActivePollenCount,
     getElapsed,
     getCellPitch,

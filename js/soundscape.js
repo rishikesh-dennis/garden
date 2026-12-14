@@ -21,9 +21,6 @@
   const LOOKAHEAD_MS = 180;
   const SCHEDULE_AHEAD_SEC = 0.45;
   const MASTER_ACTIVE_GAIN = 0.58;
-  const MAX_BRUSH_VOICES = 4;
-  const MIN_BRUSH_INTERVAL_MS = 48;
-  const BRUSH_MASTER_LPF_HZ = 6200;
   const MAX_FOLEY_VOICES = 6;
   const FOLEY_MASTER_LPF_HZ = 8400;
   const STARDUST_SPARKLE_FREQS = [2637.02, 3135.96, 3520.0];
@@ -52,12 +49,9 @@
   let warmFilter = null;
   let dryBus = null;
   let wetSend = null;
-  let brushBus = null;
-  let brushMasterFilter = null;
   let foleyBus = null;
   let foleyMasterFilter = null;
   let pinkNoiseBuffer = null;
-  const activeBrushEnds = [];
   const activeFoleyEnds = [];
   const foleyCooldowns = Object.create(null);
   const foleyCounts = {
@@ -74,8 +68,6 @@
     portraitTick: 0,
   };
   let foleySoundsPlayed = 0;
-  let lastBrushTriggerMs = -1e9;
-  let brushGrainsPlayed = 0;
   let schedulerTimer = 0;
   let nextStepTime = 0;
   let chordIdx = 0;
@@ -126,10 +118,6 @@
       }
     }
     return endsList.length;
-  }
-
-  function pruneActiveBrushVoices(now) {
-    return pruneActiveVoices(activeBrushEnds, now);
   }
 
   function injectStyles() {
@@ -268,15 +256,6 @@
       wetOut.connect(warmFilter);
       warmFilter.connect(masterGain);
 
-      brushBus = ctx.createGain();
-      brushBus.gain.setValueAtTime(1.0, ctx.currentTime);
-      brushMasterFilter = ctx.createBiquadFilter();
-      brushMasterFilter.type = "lowpass";
-      brushMasterFilter.frequency.setValueAtTime(BRUSH_MASTER_LPF_HZ, ctx.currentTime);
-      brushMasterFilter.Q.setValueAtTime(0.65, ctx.currentTime);
-      brushBus.connect(brushMasterFilter);
-      brushMasterFilter.connect(masterGain);
-
       foleyBus = ctx.createGain();
       foleyBus.gain.setValueAtTime(1.0, ctx.currentTime);
       foleyMasterFilter = ctx.createBiquadFilter();
@@ -293,8 +272,6 @@
     } catch {
       ctx = null;
       pinkNoiseBuffer = null;
-      brushBus = null;
-      brushMasterFilter = null;
       foleyBus = null;
       foleyMasterFilter = null;
       return false;
@@ -599,145 +576,30 @@
     ]);
   }
 
-  function scheduleBrushGrain(opts = {}) {
-    if (!enabled || !ctx || ctx.state !== "running" || !brushBus) return false;
-    if (!pinkNoiseBuffer) {
-      pinkNoiseBuffer = buildPinkNoiseBuffer(ctx);
-    }
-    const {
-      intensity = 0.5,
-      density = 0.5,
-      foliageRatio = 0.35,
-      pan = 0,
-      offsetSec = 0,
-      releaseScale = 1.0,
-    } = opts;
-
-    const start = ctx.currentTime + 0.004 + Math.max(0, offsetSec);
-    pruneActiveBrushVoices(ctx.currentTime);
-    let overlappingAtStart = 0;
-    for (let i = 0; i < activeBrushEnds.length; i++) {
-      if (activeBrushEnds[i] > start) overlappingAtStart++;
-    }
-    if (overlappingAtStart >= MAX_BRUSH_VOICES) return false;
-
-    const safeI = Math.max(0, Math.min(1, Number(intensity) || 0));
-    const safeD = Math.max(0, Math.min(1, Number(density) || 0));
-    const safeFoliage = Math.max(0, Math.min(1, Number.isFinite(foliageRatio) ? foliageRatio : 0.35));
-
-    const blend = Math.max(0, Math.min(1, safeI * 0.65 + safeD * 0.35));
-    const peakGain = 0.035 + blend * (0.095 - 0.035);
-    const attackSec = 0.016;
-    const releaseBase = 0.065 + 0.070 * Math.max(0, Math.min(1, safeD * 0.45 + safeI * 0.25 + Math.random() * 0.30));
-    const releaseSec = Math.max(0.065, Math.min(0.135, releaseBase * releaseScale));
-    const totalDur = attackSec + releaseSec;
-    const end = start + totalDur;
-
-    try {
-      const src = ctx.createBufferSource();
-      src.buffer = pinkNoiseBuffer;
-      src.playbackRate.setValueAtTime(0.94 + Math.random() * 0.14, start);
-
-      // Warm foliage / stem layer (~1,150 Hz ±18%, Q 1.6)
-      const foliageBP = ctx.createBiquadFilter();
-      foliageBP.type = "bandpass";
-      foliageBP.frequency.setValueAtTime(1150 * (0.82 + Math.random() * 0.36), start);
-      foliageBP.Q.setValueAtTime(1.6, start);
-      const foliageGain = ctx.createGain();
-      foliageGain.gain.setValueAtTime(0.68 + safeFoliage * 0.34 + safeD * 0.12, start);
-
-      // Delicate silk petal whisper layer (~3,600 Hz ±20%, Q 2.1)
-      const petalBP = ctx.createBiquadFilter();
-      petalBP.type = "bandpass";
-      petalBP.frequency.setValueAtTime(3600 * (0.80 + Math.random() * 0.40), start);
-      petalBP.Q.setValueAtTime(2.1, start);
-      const petalGain = ctx.createGain();
-      petalGain.gain.setValueAtTime(0.88 - safeFoliage * 0.22 + safeI * 0.18, start);
-
-      const env = ctx.createGain();
-      env.gain.setValueAtTime(0.0001, start);
-      env.gain.linearRampToValueAtTime(peakGain, start + attackSec);
-      env.gain.exponentialRampToValueAtTime(0.0001, end);
-
-      src.connect(foliageBP);
-      foliageBP.connect(foliageGain);
-      foliageGain.connect(env);
-
-      src.connect(petalBP);
-      petalBP.connect(petalGain);
-      petalGain.connect(env);
-
-      let panNode = null;
-      if (typeof ctx.createStereoPanner === "function" && pan !== 0) {
-        panNode = ctx.createStereoPanner();
-        panNode.pan.setValueAtTime(Math.max(-0.75, Math.min(0.75, pan)), start);
-        env.connect(panNode);
-        panNode.connect(brushBus);
-      } else {
-        env.connect(brushBus);
-      }
-
-      const maxOffset = Math.max(0.01, pinkNoiseBuffer.duration - totalDur - 0.05);
-      const offset = Math.random() * maxOffset;
-      src.start(start, offset, totalDur + 0.04);
-      src.stop(end + 0.025);
-
-      activeBrushEnds.push(end + 0.02);
-      brushGrainsPlayed++;
-
-      src.onended = () => {
-        try {
-          src.disconnect();
-          foliageBP.disconnect();
-          foliageGain.disconnect();
-          petalBP.disconnect();
-          petalGain.disconnect();
-          env.disconnect();
-          if (panNode) panNode.disconnect();
-        } catch {
-          // Ignore teardown errors if context closed.
-        }
-      };
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function playPetalBrush(options = {}) {
-    if (!enabled) return false;
-    if (!ensureAudioGraph() || !ctx || ctx.state !== "running") return false;
-    const nowMs = performance.now();
-    if (nowMs - lastBrushTriggerMs < MIN_BRUSH_INTERVAL_MS) return false;
-    const played = scheduleBrushGrain(options);
-    if (played) {
-      lastBrushTriggerMs = nowMs;
-    }
-    return played;
-  }
-
   function playPetalFlutter() {
     if (!enabled) return;
     if (!ensureAudioGraph() || !ctx) return;
     const trigger = () => {
       if (!enabled || !ctx || ctx.state !== "running") return;
-      scheduleBrushGrain({
-        intensity: 0.78,
-        density: 0.86,
-        foliageRatio: 0.62,
+      const base = ctx.currentTime + 0.014;
+      scheduleFoleyNoise(base, {
+        filterType: "bandpass",
+        freqStart: 1250,
+        q: 1.5,
+        attack: 0.014,
+        duration: 0.115,
+        gain: 0.052,
         pan: -0.14,
-        offsetSec: 0,
-        releaseScale: 1.08,
       });
-      scheduleBrushGrain({
-        intensity: 0.62,
-        density: 0.78,
-        foliageRatio: 0.42,
+      scheduleFoleyNoise(base + 0.068, {
+        filterType: "bandpass",
+        freqStart: 3200,
+        q: 1.9,
+        attack: 0.014,
+        duration: 0.105,
+        gain: 0.044,
         pan: 0.16,
-        offsetSec: 0.068,
-        releaseScale: 1.04,
       });
-      const base = ctx.currentTime + 0.018;
       const notes = [
         { freq: 783.99, offset: 0.015, gain: 0.036, decay: 1.45, pan: -0.14 },
         { freq: 987.77, offset: 0.105, gain: 0.040, decay: 1.60, pan: 0.14 },
@@ -786,7 +648,7 @@
       playbackRate = 1.0,
     } = opts;
     const end = start + Math.max(0.014, duration);
-    const safePeak = Math.min(0.075, Math.max(0.002, gain));
+    const safePeak = Math.min(0.12, Math.max(0.002, gain));
     const src = ctx.createBufferSource();
     src.buffer = pinkNoiseBuffer;
     src.playbackRate.setValueAtTime(playbackRate, start);
@@ -940,14 +802,14 @@
 
   function playCardSlide() {
     return runFoley("cardSlide", 90, (start) => {
-      // 48ms filtered cardstock swipe (1,400 Hz bandpass pink noise, peak 0.04)
+      // 48ms filtered cardstock swipe (1,400 Hz bandpass pink noise, peak 0.09)
       scheduleFoleyNoise(start, {
         filterType: "bandpass",
         freqStart: 1400 * (0.94 + Math.random() * 0.12),
         q: 1.8,
         attack: 0.007,
         duration: 0.048,
-        gain: 0.040,
+        gain: 0.090,
       });
     });
   }
@@ -1116,7 +978,6 @@
     unlockFromGesture,
     playUnlockChime,
     playClueDropChime,
-    playPetalBrush,
     playPetalFlutter,
     playFlipChime,
     playUnwrapChime,
@@ -1136,8 +997,6 @@
       audioState: ctx ? ctx.state : "uninitialized",
       notesScheduled,
       chimesPlayed,
-      brushGrainsPlayed,
-      activeBrushVoices: ctx ? pruneActiveBrushVoices(ctx.currentTime) : 0,
       foleySoundsPlayed,
       activeFoleyVoices: ctx ? pruneActiveVoices(activeFoleyEnds, ctx.currentTime) : 0,
       foleyCounts: { ...foleyCounts },

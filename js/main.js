@@ -291,52 +291,10 @@ function getCanvasCoords(clientX, clientY) {
 
 let lastPointerSampleAt = 0;
 
-function triggerPetalBrushAudio(x, y, prevX, prevY, moveDist, instSpeed, isTouchInput) {
-  const gs = window.GardenSound;
-  if (!gs || typeof gs.playPetalBrush !== "function") return;
-  if (typeof gs.isEnabled === "function" && !gs.isEnabled()) return;
-  if (pendingModeId || state.paused || interaction.isOrbitDragging) return;
-
-  const speed = Math.max(interaction.pointerSpeed, instSpeed * 0.9);
-  if (moveDist < 1.2 || speed <= 35) return;
-
-  const hitRadius = isTouchInput ? 21 : 17;
-  const hit = interaction.sampleFloraHit
-    ? interaction.sampleFloraHit(x, y, prevX, prevY, hitRadius)
-    : null;
-  if (!hit || !hit.hit) return;
-
-  const speedNorm = Math.max(0, Math.min(1, (speed - 35) / 1100));
-  const intensity = Math.max(0.15, Math.min(1.0, 0.15 + Math.pow(speedNorm, 0.75) * 0.85));
-
-  const activeMode = flora.getMode ? flora.getMode() : "lilies";
-  let density;
-  if (isBouquetMode(activeMode)) {
-    const countFactor = Math.max(0.25, Math.min(1.0, (hit.anchorCount || 34) / 36));
-    const baseDensity = 0.52 + (0.95 - 0.52) * countFactor;
-    const bbBoost = hit.floretHits > 0 ? 0.05 : 0;
-    density = Math.max(0.35, Math.min(1.0, baseDensity * (0.90 + hit.localCoverage * 0.14) + bbBoost));
-  } else {
-    const countFactor = Math.max(0, Math.min(1.0, (hit.anchorCount || 6) / 14));
-    const soloBase = 0.39 + (0.52 - 0.39) * countFactor;
-    density = Math.max(0.35, Math.min(0.60, soloBase * (0.88 + hit.localCoverage * 0.18)));
-  }
-
-  const pan = Math.max(-0.55, Math.min(0.55, (x / Math.max(state.width, 1) - 0.5) * 0.9));
-  gs.playPetalBrush({
-    intensity,
-    density,
-    pan,
-    foliageRatio: hit.foliageRatio,
-  });
-}
-
-function updatePointer(clientX, clientY, isTouchInput = false, allowBrushAudio = true) {
+function updatePointer(clientX, clientY, isTouchInput = false) {
   const pos = getCanvasCoords(clientX, clientY);
   const now = performance.now();
   const dt = (now - lastPointerSampleAt) / 1000;
-  const prevX = interaction.pointerX;
-  const prevY = interaction.pointerY;
 
   if (interaction.pointerActive && lastPointerSampleAt > 0 && dt <= 0.002) {
     // Same-tick pointermove + touchmove duplicate: preserve calculated velocity
@@ -347,20 +305,13 @@ function updatePointer(clientX, clientY, isTouchInput = false, allowBrushAudio =
   }
 
   if (interaction.pointerActive && lastPointerSampleAt > 0 && dt > 0.002 && dt < 0.25) {
-    const dx = pos.x - prevX;
-    const dy = pos.y - prevY;
-    const moveDist = Math.hypot(dx, dy);
-    const instVx = dx / dt;
-    const instVy = dy / dt;
-    const instSpeed = Math.hypot(instVx, instVy);
+    const instVx = (pos.x - interaction.pointerX) / dt;
+    const instVy = (pos.y - interaction.pointerY) / dt;
     // Smooth instantaneous pointer velocity for fluid hand-brushing drag & parting
     interaction.ptrVx = interaction.ptrVx * 0.45 + instVx * 0.55;
     interaction.ptrVy = interaction.ptrVy * 0.45 + instVy * 0.55;
     interaction.pointerSpeed = Math.hypot(interaction.ptrVx, interaction.ptrVy);
     chargeFlowerClue(pos.x, pos.y, now);
-    if (allowBrushAudio) {
-      triggerPetalBrushAudio(pos.x, pos.y, prevX, prevY, moveDist, instSpeed, isTouchInput);
-    }
   } else {
     interaction.ptrVx = 0;
     interaction.ptrVy = 0;
@@ -423,13 +374,6 @@ let twoFingerResumeAnchorY = 0;
 let twoFingerMidX = 0;
 let twoFingerMidY = 0;
 
-const UI_TARGET_SELECTOR =
-  "a, button, .switcher-dock, .color-switcher-dock, .bouquet-dock, .florist-drawer, .flower-passkey-slip, .garden-sound-toggle, .heart-return";
-
-function isUiTarget(target) {
-  return target !== canvas && !!target?.closest?.(UI_TARGET_SELECTOR);
-}
-
 if (canvas) {
   window.addEventListener("resize", resizeCanvas);
 
@@ -461,14 +405,14 @@ if (canvas) {
       if (isTwoFingerTouchOrbit || twoFingerResumeLock || activeTouchPointers.size >= 2) {
         return;
       }
-      updatePointer(event.clientX, event.clientY, true, !isUiTarget(event.target));
+      updatePointer(event.clientX, event.clientY, true);
       return;
     }
 
     if (event.shiftKey || event.altKey || (event.buttons & 2)) {
       return;
     }
-    updatePointer(event.clientX, event.clientY, false, !isUiTarget(event.target));
+    updatePointer(event.clientX, event.clientY, false);
   });
 
   window.addEventListener("pointerup", (event) => {
@@ -539,12 +483,10 @@ if (canvas) {
       } else if (event.touches.length === 1) {
         isTwoFingerTouchOrbit = false;
         twoFingerResumeLock = false;
-        if (!isUiTarget(event.target)) {
-          window.GardenSound?.unlockFromGesture?.();
-        }
+        window.GardenSound?.unlockFromGesture?.();
         const touch = event.touches[0];
         clearBrushPointer();
-        updatePointer(touch.clientX, touch.clientY, true, false);
+        updatePointer(touch.clientX, touch.clientY, true);
       }
     },
     { passive: false }
@@ -581,7 +523,6 @@ if (canvas) {
 
       if (event.touches.length === 1) {
         const touch = event.touches[0];
-        const allowBrushAudio = !isUiTarget(event.target);
         if (twoFingerResumeLock) {
           const moveDist = Math.hypot(
             touch.clientX - twoFingerResumeAnchorX,
@@ -590,12 +531,12 @@ if (canvas) {
           if (moveDist > 14) {
             twoFingerResumeLock = false;
             clearBrushPointer();
-            updatePointer(touch.clientX, touch.clientY, true, allowBrushAudio);
+            updatePointer(touch.clientX, touch.clientY, true);
           }
           return;
         }
         if (!isTwoFingerTouchOrbit) {
-          updatePointer(touch.clientX, touch.clientY, true, allowBrushAudio);
+          updatePointer(touch.clientX, touch.clientY, true);
         }
       }
     },
@@ -641,7 +582,7 @@ if (canvas) {
       window.GardenSound?.unlockFromGesture?.();
       clearBrushPointer();
       const pos = getCanvasCoords(event.clientX, event.clientY);
-      updatePointer(event.clientX, event.clientY, true, false);
+      updatePointer(event.clientX, event.clientY, true);
       emitWindRipple(pos.x, pos.y);
       return;
     }
@@ -665,7 +606,7 @@ if (canvas) {
 
     if (event.button === 0) {
       window.GardenSound?.unlockFromGesture?.();
-      updatePointer(event.clientX, event.clientY, false, false);
+      updatePointer(event.clientX, event.clientY, false);
       emitWindRipple(pos.x, pos.y);
     }
   });
@@ -1009,14 +950,7 @@ function selectFlowerMode(modeId) {
 
   if (frozenTime !== null || !canvas || sameMode) {
     pendingModeId = null;
-    const UI_TARGET_SELECTOR =
-  "a, button, .switcher-dock, .color-switcher-dock, .bouquet-dock, .florist-drawer, .flower-passkey-slip, .garden-sound-toggle, .heart-return";
-
-function isUiTarget(target) {
-  return target !== canvas && !!target?.closest?.(UI_TARGET_SELECTOR);
-}
-
-if (canvas) {
+    if (canvas) {
       canvas.classList.remove("is-switching");
     }
     applyModeAndReplay(modeId);
