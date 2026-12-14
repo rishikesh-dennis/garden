@@ -355,6 +355,9 @@ function replayGrowth() {
   if (flora.resetPhysics) {
     flora.resetPhysics();
   }
+  if (isBouquetMode(flora.getMode ? flora.getMode() : null) && flora.restartBouquetGrowth) {
+    flora.restartBouquetGrowth({ resetOrbit: false });
+  }
 }
 
 function togglePause() {
@@ -761,6 +764,12 @@ function selectBouquetPreset(presetId) {
   closeBuilderDrawer();
   const prevId = bCtrl.getBouquetState().activePresetId;
   bCtrl.applyPreset(presetId);
+  if (flora.restartBouquetGrowth) {
+    flora.restartBouquetGrowth();
+  } else if (bCtrl.restartBouquetGrowth) {
+    bCtrl.restartBouquetGrowth();
+  }
+  replayGrowth();
   syncBouquetUI({ updateSub: true });
   if (prevId !== presetId && canvas && frozenTime === null) {
     canvas.classList.add("is-switching");
@@ -902,13 +911,13 @@ function syncSwitcherUI(activeId, { immediate = false } = {}) {
     syncBouquetUI({ updateSub: false });
   }
 
-  const dynMeta = flora.getActiveMetadata && flora.getMode && flora.getMode() === activeId ? flora.getActiveMetadata() : null;
+  const dynMeta = flora.getActiveMetadata ? flora.getActiveMetadata(activeId) : null;
   const activeSpec = dynMeta || findModeSpec(activeId);
   if (activeSpec) {
     if (activeSpec.title) {
       document.title = activeSpec.title;
     }
-    showSubtitle(activeSpec.subtitle || "", immediate ? 0 : 125);
+    showSubtitle(activeSpec.subtitle || "", 0);
   }
 }
 
@@ -938,33 +947,27 @@ function selectSpecies(modeId) {
 }
 
 function selectFlowerMode(modeId) {
-  const current = pendingModeId || (flora.getMode ? flora.getMode() : null);
+  const current = flora.getMode ? flora.getMode() : null;
   const sameMode = current === modeId;
   if (!sameMode) resetFlowerClue();
-  syncSwitcherUI(modeId, { immediate: frozenTime !== null || sameMode });
-
   if (switchTimer) {
     clearTimeout(switchTimer);
     switchTimer = 0;
   }
+  pendingModeId = null;
 
-  if (frozenTime !== null || !canvas || sameMode) {
-    pendingModeId = null;
-    if (canvas) {
+  applyModeAndReplay(modeId);
+  syncSwitcherUI(modeId, { immediate: true });
+
+  if (frozenTime === null && canvas && !sameMode) {
+    canvas.classList.add("is-switching");
+    switchTimer = window.setTimeout(() => {
+      switchTimer = 0;
       canvas.classList.remove("is-switching");
-    }
-    applyModeAndReplay(modeId);
-    return;
-  }
-
-  pendingModeId = modeId;
-  canvas.classList.add("is-switching");
-  switchTimer = window.setTimeout(() => {
-    switchTimer = 0;
-    pendingModeId = null;
-    applyModeAndReplay(modeId);
+    }, 125);
+  } else if (canvas) {
     canvas.classList.remove("is-switching");
-  }, 125);
+  }
 }
 
 if (switcherEl) {
@@ -1128,9 +1131,20 @@ if (switcherEl) {
     actions.appendChild(makeActionBtn("surprise mix", "", () => {
       const bCtrl = flora.getBouquetController();
       bCtrl.surpriseCustom();
+      if (flora.restartBouquetGrowth) {
+        flora.restartBouquetGrowth();
+      }
+      replayGrowth();
       syncBouquetUI({ updateSub: true });
     }));
-    actions.appendChild(makeActionBtn("done", "florist-mini-btn--done", () => closeBuilderDrawer()));
+    actions.appendChild(makeActionBtn("done", "florist-mini-btn--done", () => {
+      closeBuilderDrawer();
+      if (flora.restartBouquetGrowth) {
+        flora.restartBouquetGrowth();
+      }
+      replayGrowth();
+      syncBouquetUI({ updateSub: true });
+    }));
     head.appendChild(titleWrap);
     head.appendChild(actions);
     builderDrawerEl.appendChild(head);
@@ -1300,7 +1314,7 @@ if (switcherEl) {
       ? modeParam
       : FLOWER_MODES[0].id;
   if (flora.setMode) {
-    flora.setMode(initialMode);
+    flora.setMode(initialMode, { replay: frozenTime === null });
   }
   setBuilderDrawerOpen(false);
   syncSwitcherUI(flora.getMode ? flora.getMode() : initialMode, { immediate: true });

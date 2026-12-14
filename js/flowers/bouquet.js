@@ -372,8 +372,12 @@ function loadCustomRecipe() {
         weights[item.id] = clamp(Math.round(w), 0, 8);
       }
     }
+    const lastPresetId =
+      parsed.lastPresetId === "custom" || PRESET_BY_ID.has(parsed.lastPresetId)
+        ? parsed.lastPresetId
+        : "velvet-blush";
     return {
-      lastPresetId: parsed.lastPresetId === "custom" ? "custom" : "velvet-blush",
+      lastPresetId,
       weights,
       babysBreath: BABYS_BY_ID.has(parsed.babysBreath) ? parsed.babysBreath : "blush",
       wrap: WRAP_BY_ID.has(parsed.wrap) ? parsed.wrap : "ivory-crimson",
@@ -447,8 +451,10 @@ export function createScene(eng) {
   // Dynamic bouquet state
   const savedCustom = loadCustomRecipe();
   let hasSavedCustom = !!savedCustom;
-  let activePresetId =
-    savedCustom && savedCustom.lastPresetId === "custom" ? "custom" : "velvet-blush";
+  let activePresetId = savedCustom ? savedCustom.lastPresetId : "velvet-blush";
+  let growthElapsed = 0;
+  let localGrowthClock = false;
+  let lastCallerTime = null;
   let customRecipe = savedCustom
     ? { weights: savedCustom.weights, babysBreath: savedCustom.babysBreath, wrap: savedCustom.wrap }
     : {
@@ -553,6 +559,7 @@ export function createScene(eng) {
       const baseScale = isLily ? 0.166 : item.species === "rose" ? 0.122 : 0.124;
       // Lilies orient along local +Z toward camera (-0.35..0.0 rad), while Roses/Carnations tilt up along +Y
       const pitch = isLily ? (slot.pitch - 0.92) * 0.56 - 0.14 : slot.pitch;
+      const heightFrac = clamp((slot.y - 0.36) / 0.56, 0, 1);
       bloomAssignments[s] = {
         id: `bq-${s}-${item.id}`,
         item,
@@ -569,11 +576,11 @@ export function createScene(eng) {
         scale: baseScale * slot.scaleMul * jitterScale,
         seed,
         windPhase: hash2D(s, 11, 59) * Math.PI * 2,
-        growDelay: slot.delay * 0.48,
-        calyxDelay: 0.72 + slot.delay * 0.95,
-        calyxDuration: 0.90,
-        openDelay: 1.15 + slot.delay * 1.45,
-        openDuration: 1.85,
+        growDelay: heightFrac * 0.22 + slot.delay * 0.28,
+        calyxDelay: 0.55 + heightFrac * 0.44 + slot.delay * 0.38,
+        calyxDuration: 0.85,
+        openDelay: 1.02 + heightFrac * 0.56 + slot.delay * 0.78,
+        openDuration: 1.75,
       };
     }
   }
@@ -765,7 +772,7 @@ export function createScene(eng) {
     }
   }
 
-  function drawFloristWrap(wrapGrow, time) {
+  function drawFloristWrap(wrapGrow, growthTime, breezeTime) {
     if (wrapGrow <= 0.04) return;
     _activeWrap = getActiveWrapStyle();
     const g = easeOutCubic(clamp(wrapGrow, 0, 1));
@@ -801,7 +808,7 @@ export function createScene(eng) {
           const xFan = sh.side === 0
             ? v * 0.24 * flareU
             : sh.side * lerp(0.03, 0.36 * (0.48 + 0.52 * (1 + v) * 0.5) + Math.abs(v) * 0.05, flareU) + sh.archShift * flareU * (1 - u * 0.4);
-          const sway = eng.sampleBreeze(time, yWorld, si * 0.9) * 0.42;
+          const sway = eng.sampleBreeze(breezeTime, yWorld, si * 0.9) * 0.42;
           const xWorld = xFan + sway + (wingSpX * u) * 0.65 + wSpX;
           const zWorld = sh.zBase + bell * 0.05 + wingSpZ * u * 0.45;
           const idx = iu * stride + iv;
@@ -829,7 +836,7 @@ export function createScene(eng) {
           const yWorld = lerp(0.065, smoothTopDip, u * g);
           const waistPinch = Math.abs(u - 0.56) / 0.56;
           const halfSpan = lerp(0.056, 0.142, waistPinch * waistPinch) * (skirtOrCup ? 1.52 : 0.94) * g;
-          const sway = eng.sampleBreeze(time, yWorld, 0.4) * 0.28 + wSpX * 0.55;
+          const sway = eng.sampleBreeze(breezeTime, yWorld, 0.4) * 0.28 + wSpX * 0.55;
           const theta = v * 1.40;
           const softCreaseZ = Math.cos(v * Math.PI * 2.0) * 0.005 * u;
           const xWorld = Math.sin(theta) * halfSpan + sway + (v < 0 ? lwX * 0.25 : rwX * 0.25) * u;
@@ -844,10 +851,10 @@ export function createScene(eng) {
       renderGridSurface(uSegs, vSegs, shadeWrapHoisted, false);
     }
 
-    // 3. Tied Satin Ribbon Collar, Center Knot, Bow Loops & Fluttering Tails at y = 0.25
-    const ribbonReveal = smoothstep(0.20, 0.85, wrapGrow);
+    // 3. Tied Satin Ribbon Collar, Center Knot, Bow Loops & Fluttering Tails (ties neatly after dome opens)
+    const ribbonReveal = smoothstep(2.15, 3.65, growthTime);
     if (ribbonReveal > 0.04) {
-      const kX = waistSpring[0] * 0.55 + eng.sampleBreeze(time, 0.25, 0.4) * 0.28;
+      const kX = waistSpring[0] * 0.55 + eng.sampleBreeze(breezeTime, 0.25, 0.4) * 0.28;
       const kY = 0.248 + waistSpring[1] * 0.25;
       const kZ = 0.142 + waistSpring[2] * 0.35;
 
@@ -903,7 +910,7 @@ export function createScene(eng) {
       for (let ti = 0; ti < 2; ti++) {
         const sSign = ti === 0 ? -1 : 1;
         const uSegs = 5, vSegs = 3, stride = 4;
-        const flutter = Math.sin(time * 2.4 + ti * 1.9) * 0.016 + waistSpring[0] * 0.35;
+        const flutter = Math.sin(breezeTime * 2.4 + ti * 1.9) * 0.016 + waistSpring[0] * 0.35;
         for (let iu = 0; iu <= uSegs; iu++) {
           const u = iu / uSegs;
           const xCenter = kX + sSign * (0.015 + u * 0.068) * ribbonReveal + flutter * u * u;
@@ -948,7 +955,7 @@ export function createScene(eng) {
     }
   }
 
-  function drawBabysBreathCloud(time) {
+  function drawBabysBreathCloud(growthTime, breezeTime) {
     const bb = getActiveBabysBreathStyle();
     if (!bb || bb.id === "none" || bb.colors.length === 0) return;
 
@@ -959,7 +966,7 @@ export function createScene(eng) {
 
     for (let i = 0; i < BB_SPRIG_SPECS.length; i++) {
       const sp = BB_SPRIG_SPECS[i];
-      const grow = easeOutCubic(clamp((time - sp.delay) / 1.45, 0, 1));
+      const grow = easeOutCubic(clamp((growthTime - sp.delay) / 1.45, 0, 1));
       if (grow <= 0.05) continue;
 
       const sOff = sp.groupIdx * S_STRIDE;
@@ -967,8 +974,8 @@ export function createScene(eng) {
       const gSpY = sprigSprings[sOff + 1];
       const gSpZ = sprigSprings[sOff + 2];
 
-      const swayBase = eng.sampleBreeze(time, sp.base[1], sp.phase);
-      const swayTip = eng.sampleBreeze(time, sp.tip[1], sp.phase) * 1.18 + gSpX;
+      const swayBase = eng.sampleBreeze(breezeTime, sp.base[1], sp.phase);
+      const swayTip = eng.sampleBreeze(breezeTime, sp.tip[1], sp.phase) * 1.18 + gSpX;
 
       const ax = sp.base[0] + swayBase + waistSpring[0] * 0.25;
       const ay = sp.base[1] + waistSpring[1] * 0.15;
@@ -1001,7 +1008,7 @@ export function createScene(eng) {
           const fo = forkOffsets[f];
           const jX = (hash2D(sp.seed, f, 11) - 0.5) * 0.022;
           const jY = (hash2D(sp.seed, f, 17) - 0.5) * 0.018;
-          const tx = bx + fo[0] + jX + Math.sin(time * 1.9 + sp.phase + f) * 0.008;
+          const tx = bx + fo[0] + jX + Math.sin(breezeTime * 1.9 + sp.phase + f) * 0.008;
           const ty = by + fo[1] + jY;
           const tz = bz + fo[2];
 
@@ -1025,7 +1032,7 @@ export function createScene(eng) {
               const cIdx = (sp.seed + f * 3 + k) % colors.length;
               const gIdx = (sp.seed + f + k * 2) % BB_GLYPHS.length;
               const rgb = rgbs[cIdx];
-              const twinkle = 0.78 + 0.22 * Math.sin(time * 2.6 + sp.phase + k);
+              const twinkle = 0.78 + 0.22 * Math.sin(breezeTime * 2.6 + sp.phase + k);
               eng.pushDepthFloret(
                 fx, fy, fz,
                 BB_GLYPHS[gIdx],
@@ -1046,6 +1053,16 @@ export function createScene(eng) {
       safeDt, time, bloomBrushR, petalBrushR, touchImpulseMul, speedRef,
       subSteps, subDt, ptrSpeed, pollenThreshSpeed,
     } = info;
+
+    if (lastCallerTime !== null && time < lastCallerTime - 0.05) {
+      growthElapsed = Math.max(0, time);
+    } else if (localGrowthClock) {
+      growthElapsed += safeDt;
+    } else {
+      growthElapsed = time;
+    }
+    lastCallerTime = time;
+    const growthTime = localGrowthClock ? growthElapsed : time;
 
     // 1. Waist anchor & side wrap collar springs
     eng.projectToScreenInto(0, 0.25, 0.10, projOut);
@@ -1122,7 +1139,7 @@ export function createScene(eng) {
       effPitch[bIdx] = spec.pitch + Math.sin(time * 1.05 + spec.windPhase) * 0.036 - spY * 1.9;
       effYaw[bIdx] = spec.yaw + Math.cos(time * 0.86 + spec.windPhase) * 0.045 + spBend * 0.88;
 
-      const openP = clamp((time - spec.openDelay) / spec.openDuration, 0, 1);
+      const openP = clamp((growthTime - spec.openDelay) / spec.openDuration, 0, 1);
       if (
         openP > 0.32 &&
         interaction &&
@@ -1161,8 +1178,9 @@ export function createScene(eng) {
 
   function render(time) {
     const layoutScale = eng.getLayout().scale;
-    const stemGrow = easeOutCubic(clamp(time / 1.35, 0, 1));
-    const wrapGrow = smoothstep(0.10, 1.55, time);
+    const growthTime = localGrowthClock ? growthElapsed : time;
+    const stemGrow = easeOutCubic(clamp(growthTime / 1.25, 0, 1));
+    const wrapGrow = smoothstep(0.08, 1.45, growthTime);
     const wSpX = waistSpring[0];
     const wSpY = waistSpring[1];
     const wSpZ = waistSpring[2];
@@ -1182,13 +1200,13 @@ export function createScene(eng) {
     }
 
     // Layer 1b: Sculpted Florist Wrap Collar & Satin Bow
-    drawFloristWrap(wrapGrow, time);
+    drawFloristWrap(wrapGrow, growthTime, time);
 
     // Layer 1c: Outer Framing Eucalyptus / Sage Foliage Fan
     const activeWrap = getActiveWrapStyle();
     for (let i = 0; i < BOUQUET_FOLIAGE.length; i++) {
       const lf = BOUQUET_FOLIAGE[i];
-      const leafGrow = easeOutCubic(clamp((time - lf.delay) / 1.15, 0, 1));
+      const leafGrow = easeOutCubic(clamp((growthTime - lf.delay * 0.80) / 1.05, 0, 1));
       if (leafGrow <= 0.04) continue;
       const swayX = eng.sampleBreeze(time, lf.p[1], lf.delay * 3.0) + wSpX * 0.4;
       const leafSpec = {
@@ -1203,14 +1221,14 @@ export function createScene(eng) {
       eng.drawLeaf(i, lf.p[0] + swayX, lf.p[1] + wSpY * 0.2, lf.p[2], leafSpec, leafGrow, time, leafSprings);
     }
 
-    // Layer 2 & 3 & 5: Render 36 Z-Buffered Multi-Species Blooms
+    // Layer 2 & 3 & 5: Render 34 Z-Buffered Multi-Species Blooms (bottom-to-top stagger)
     for (let i = 0; i < activeBloomCount; i++) {
       const spec = bloomAssignments[i];
-      const gFrac = easeOutCubic(clamp((time - spec.growDelay) / 1.05, 0, 1));
+      const gFrac = easeOutCubic(clamp((growthTime - spec.growDelay) / 0.95, 0, 1));
       if (gFrac <= 0.12) continue;
 
-      const calyxGrow = easeOutCubic(clamp((time - spec.calyxDelay) / spec.calyxDuration, 0, 1)) * smoothstep(0.42, 0.95, gFrac);
-      const openProgress = clamp((time - spec.openDelay) / spec.openDuration, 0, 1) * smoothstep(0.55, 1.0, gFrac);
+      const calyxGrow = easeOutCubic(clamp((growthTime - spec.calyxDelay) / spec.calyxDuration, 0, 1)) * smoothstep(0.42, 0.95, gFrac);
+      const openProgress = clamp((growthTime - spec.openDelay) / spec.openDuration, 0, 1) * smoothstep(0.55, 1.0, gFrac);
       if (calyxGrow <= 0.04) continue;
 
       const bx = effX[i];
@@ -1279,9 +1297,36 @@ export function createScene(eng) {
     }
 
     // Layer 4: Airy Forked Baby's Breath (Gypsophila) Cloud (Z-tested against Layer-5 Hero Blooms)
-    drawBabysBreathCloud(time);
+    drawBabysBreathCloud(growthTime, time);
 
     return stemGrow;
+  }
+
+  function getRootGrow() {
+    const t = localGrowthClock ? growthElapsed : eng.getElapsed();
+    return easeOutCubic(clamp(t / 1.25, 0, 1));
+  }
+
+  function getBloomProgress() {
+    const t = localGrowthClock ? growthElapsed : eng.getElapsed();
+    return easeOutCubic(clamp((t - 1.02) / 2.75, 0, 1));
+  }
+
+  function getGrowthState() {
+    const t = localGrowthClock ? growthElapsed : eng.getElapsed();
+    return {
+      grow: +getRootGrow().toFixed(4),
+      growthElapsed: +t.toFixed(4),
+      bloomProgress: +getBloomProgress().toFixed(4),
+    };
+  }
+
+  function restartBouquetGrowth() {
+    localGrowthClock = true;
+    growthElapsed = 0;
+    resetPhysics();
+    eng.resetPollen();
+    return getGrowthState();
   }
 
   function resetPhysics() {
@@ -1299,6 +1344,7 @@ export function createScene(eng) {
     activePresetId = presetId;
     if (hasSavedCustom) saveCustomRecipe(customRecipe, activePresetId);
     allocateBloomSlots();
+    restartBouquetGrowth();
   }
 
   function enterCustomMode() {
@@ -1388,6 +1434,7 @@ export function createScene(eng) {
     hasSavedCustom = true;
     saveCustomRecipe(customRecipe);
     allocateBloomSlots();
+    restartBouquetGrowth();
   }
 
   function loadCustomIntoEditorFromPreset(presetId) {
@@ -1402,6 +1449,7 @@ export function createScene(eng) {
   }
 
   function getBouquetState() {
+    const gs = getGrowthState();
     return {
       activePresetId,
       customRecipe: {
@@ -1411,6 +1459,9 @@ export function createScene(eng) {
       },
       activeBloomCount,
       subtitle: resolveDynamicSubtitle(),
+      grow: gs.grow,
+      growthElapsed: gs.growthElapsed,
+      bloomProgress: gs.bloomProgress,
     };
   }
 
@@ -1426,7 +1477,10 @@ export function createScene(eng) {
     update,
     render,
     resetPhysics,
-    getRootGrow: () => easeOutCubic(clamp(eng.getElapsed() / 1.35, 0, 1)),
+    restartBouquetGrowth,
+    getRootGrow,
+    getBloomProgress,
+    getGrowthState,
     applyPreset,
     enterCustomMode,
     setCustomWeight,

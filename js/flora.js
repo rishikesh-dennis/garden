@@ -169,6 +169,18 @@ export function getOrbit() {
     : { orbitYaw: 0, orbitPitch: 0, orbitYawVel: 0, orbitPitchVel: 0 };
 }
 
+export function restartBouquetGrowth(options = null) {
+  return activeFloraInstance && activeFloraInstance.restartBouquetGrowth
+    ? activeFloraInstance.restartBouquetGrowth(options)
+    : null;
+}
+
+export function getGrowthProgress() {
+  return activeFloraInstance && activeFloraInstance.getGrowthProgress
+    ? activeFloraInstance.getGrowthProgress()
+    : 1;
+}
+
 export function createFlora(initialWidth = 1440, initialHeight = 900) {
   const eng = createFloraEngine(initialWidth, initialHeight);
   const registryById = new Map(ALL_FLOWER_MODES.map((entry) => [entry.id, entry]));
@@ -194,11 +206,18 @@ export function createFlora(initialWidth = 1440, initialHeight = 900) {
     }
   }
 
-  function setMode(modeId) {
+  function setMode(modeId, options = null) {
     if (!registryById.has(modeId)) return activeMode;
     activeMode = modeId;
     resetPhysics();
+    const shouldReplay = !options || options.replay !== false;
+    if (shouldReplay) {
+      eng.resetElapsed(0);
+    }
     const scene = getScene(activeMode);
+    if (shouldReplay && modeId === BOUQUET_META.id && scene && typeof scene.restartBouquetGrowth === "function") {
+      scene.restartBouquetGrowth();
+    }
     eng.setLayoutProfile(scene.layoutProfile);
     return activeMode;
   }
@@ -207,15 +226,36 @@ export function createFlora(initialWidth = 1440, initialHeight = 900) {
     return activeMode;
   }
 
-  function getActiveMetadata() {
-    const entry = registryById.get(activeMode) || FLOWER_REGISTRY[0];
-    const cached = sceneCache.get(entry.id);
-    const meta = (cached && cached.metadata) || entry;
+  function getActiveMetadata(modeId = activeMode) {
+    const entry = registryById.get(modeId) || FLOWER_REGISTRY[0];
+    const scene = getScene(entry.id);
+    const meta = (scene && scene.metadata) || entry;
     return { id: meta.id, label: meta.label, subtitle: meta.subtitle, title: meta.title };
   }
 
   function getBouquetController() {
     return getScene(BOUQUET_META.id);
+  }
+
+  function restartBouquetGrowth(options = null) {
+    eng.resetPollen();
+    eng.resetElapsed(0);
+    if (!options || options.resetOrbit !== false) {
+      eng.triggerOrbitReset();
+    }
+    const bCtrl = getBouquetController();
+    if (bCtrl && typeof bCtrl.restartBouquetGrowth === "function") {
+      return bCtrl.restartBouquetGrowth();
+    }
+    return null;
+  }
+
+  function getGrowthProgress() {
+    const scene = getScene(activeMode);
+    if (scene && typeof scene.getRootGrow === "function") {
+      return scene.getRootGrow();
+    }
+    return 1;
   }
 
   function resize(width, height) {
@@ -253,6 +293,8 @@ export function createFlora(initialWidth = 1440, initialHeight = 900) {
     getMode,
     getActiveMetadata,
     getBouquetController,
+    restartBouquetGrowth,
+    getGrowthProgress,
     resetPhysics,
     triggerOrbitReset: eng.triggerOrbitReset,
     getOrbit: eng.getOrbit,

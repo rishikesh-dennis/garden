@@ -2094,6 +2094,10 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     activePollenCount = 0;
   }
 
+  function resetElapsed(nextElapsed = 0) {
+    elapsed = nextElapsed;
+  }
+
   function triggerOrbitReset() {
     orbitSpringZero = true;
   }
@@ -2145,6 +2149,7 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     drawLeaf,
     spawnPollenBurst,
     resetPollen,
+    resetElapsed,
     triggerOrbitReset,
     pushAnchor,
     pushDewdrop,
