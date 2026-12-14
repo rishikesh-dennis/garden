@@ -5,25 +5,23 @@ export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-/**
- * Starts DeviceOrientationEvent listening immediately on browsers without permission gates,
- * and silently requests permission on the first user gesture on iOS Safari.
- */
+/** Use the first reliable reading as the resting pose, in either room. */
 export function createGyroTracker(options = {}) {
   const {
-    maxTiltX = 18,
-    maxTiltY = 18,
-    gainX = 0.4,
-    gainY = 0.45,
-    smoothingHz = 9.0,
+    maxTiltX = 20,
+    maxTiltY = 22,
+    gainX = 0.8,
+    gainY = 0.9,
+    smoothingHz = 10.5, // ~0.16 per frame at 60 Hz
     onStateChange = null,
   } = options;
 
-  const supported = typeof window !== "undefined" && "DeviceOrientationEvent" in window;
-  const needsPermission =
-    typeof DeviceOrientationEvent !== "undefined" &&
-    typeof DeviceOrientationEvent.requestPermission === "function";
-
+  const browser = typeof window !== "undefined";
+  const orientation = browser && window.DeviceOrientationEvent;
+  const motion = browser && window.DeviceMotionEvent;
+  const supported = browser && Boolean(orientation || motion || "ondeviceorientation" in window || "ondevicemotion" in window);
+  const permissionAPI = orientation || motion;
+  const needsPermission = typeof permissionAPI?.requestPermission === "function";
   const state = {
     supported,
     needsPermission,
@@ -37,79 +35,139 @@ export function createGyroTracker(options = {}) {
     tiltY: 0,
   };
 
-  let orientationAttached = false;
-  let gestureListenersAttached = false;
+  let source = null;
+  let screenAngle = 0;
+  let enableButton = null;
+  let pendingPermission = null;
   let destroyed = false;
 
-  function onDeviceOrientation(e) {
-    if (!state.enabled || destroyed) return;
-    if (typeof e.beta !== "number" || typeof e.gamma !== "number") return;
-
-    if (!state.calibrated) {
-      state.baseBeta = e.beta;
-      state.baseGamma = e.gamma;
+  function sample(beta, gamma, sensor) {
+    const angle = window.screen?.orientation?.angle || window.orientation || 0;
+    // A new sensor or a quarter-turn changes the axes of the neutral pose.
+    if (!state.calibrated || source !== sensor || screenAngle !== angle) {
+      source = sensor;
+      screenAngle = angle;
+      state.baseBeta = beta;
+      state.baseGamma = gamma;
       state.calibrated = true;
     }
 
-    const dBeta = e.beta - state.baseBeta;
-    let dGamma = e.gamma - state.baseGamma;
-    if (dGamma > 90) dGamma -= 180;
-    if (dGamma < -90) dGamma += 180;
+    const pitch = (beta - state.baseBeta + 540) % 360 - 180;
+    let roll = gamma - state.baseGamma;
+    if (roll > 90) roll -= 180;
+    if (roll < -90) roll += 180;
 
-    state.rawTiltY = clamp(dGamma * gainY, -maxTiltY, maxTiltY);
-    state.rawTiltX = clamp(-dBeta * gainX, -maxTiltX, maxTiltX);
+    const radians = angle * Math.PI / 180;
+    const cos = Math.cos(radians);
+    const sin = Math.sin(radians);
+    const screenPitch = pitch * cos - roll * sin;
+    const screenRoll = roll * cos + pitch * sin;
+    state.rawTiltX = clamp(-screenPitch * gainX, -maxTiltX, maxTiltX);
+    state.rawTiltY = clamp(screenRoll * gainY, -maxTiltY, maxTiltY);
   }
 
-  function attachOrientation() {
-    if (orientationAttached || destroyed) return;
-    orientationAttached = true;
+  function onDeviceOrientation({ beta, gamma }) {
+    if (!state.enabled || !Number.isFinite(beta) || !Number.isFinite(gamma)) return;
+    // Gravity is only a standby source. Never mix its baseline with Euler angles.
+    if (source !== "orientation") window.removeEventListener("devicemotion", onDeviceMotion, true);
+    sample(beta, gamma, "orientation");
+  }
+
+  function onDeviceMotion({ accelerationIncludingGravity: gravity }) {
+    if (!state.enabled || source === "orientation" ||
+        !Number.isFinite(gravity?.x) || !Number.isFinite(gravity?.y)) return;
+    const pitch = Math.asin(clamp(gravity.y / 9.81, -1, 1)) * 180 / Math.PI;
+    const roll = Math.asin(clamp(-gravity.x / 9.81, -1, 1)) * 180 / Math.PI;
+    sample(pitch, roll, "gravity");
+  }
+
+  function placeButton() {
+    if (!enableButton) return;
+    const heart = document.querySelector(".heart-return")?.getBoundingClientRect();
+    const sound = document.querySelector(".garden-sound-toggle")?.getBoundingClientRect();
+    const center = window.innerWidth / 2;
+    const half = enableButton.offsetWidth / 2;
+    const left = (heart?.right ?? 0) + half + 5;
+    const right = (sound?.left ?? window.innerWidth) - half - 5;
+    // The longer sound label can crowd the center on small phones.
+    const fits = left <= right;
+    const x = fits ? clamp(center, left, right) : (heart?.left ?? 10) + half;
+    enableButton.style.marginLeft = `${x - center}px`;
+    enableButton.style.top = fits
+      ? "max(18px, env(safe-area-inset-top))"
+      : "calc(max(18px, env(safe-area-inset-top)) + 48px)";
+  }
+
+  function removePermissionUI() {
+    if (!enableButton) return;
+    window.removeEventListener("click", onGesture, true);
+    window.removeEventListener("touchend", onGesture, true);
+    window.removeEventListener("resize", placeButton);
+    document.removeEventListener("DOMContentLoaded", placeButton);
+    enableButton.remove();
+    enableButton = null;
+  }
+
+  function attachSensors() {
+    if (destroyed || state.enabled) return;
+    removePermissionUI();
     state.enabled = true;
-    state.calibrated = false;
     window.addEventListener("deviceorientation", onDeviceOrientation, true);
+    window.addEventListener("devicemotion", onDeviceMotion, true);
     onStateChange?.(true);
   }
 
-  function detachGestureListeners() {
-    if (!gestureListenersAttached) return;
-    gestureListenersAttached = false;
-    window.removeEventListener("pointerdown", onFirstGesture, true);
-    window.removeEventListener("touchstart", onFirstGesture, true);
-  }
-
-  async function requestEnable() {
-    if (!supported || destroyed) return false;
-    if (needsPermission) {
-      try {
-        const res = await DeviceOrientationEvent.requestPermission();
-        if (res !== "granted") {
-          state.enabled = false;
-          onStateChange?.(false);
-          return false;
-        }
-      } catch {
-        state.enabled = false;
-        onStateChange?.(false);
-        return false;
+  async function askPermission() {
+    try {
+      const result = await permissionAPI.requestPermission();
+      if (result === "granted") {
+        attachSensors();
+        return state.enabled;
       }
+    } catch {
+      // A rejected gesture can be retried on the next tap.
     }
-    attachOrientation();
-    return true;
+    if (!destroyed) onStateChange?.(false);
+    return false;
   }
 
-  function onFirstGesture() {
-    detachGestureListeners();
-    requestEnable();
+  function onGesture() {
+    // Call the native API synchronously in the gesture, before any await.
+    if (pendingPermission || destroyed || state.enabled) return;
+    pendingPermission = askPermission().finally(() => { pendingPermission = null; });
   }
 
   function start() {
-    if (!supported || destroyed) return;
+    if (!supported || destroyed || state.enabled || enableButton) return;
     if (!needsPermission) {
-      attachOrientation();
-    } else if (!gestureListenersAttached && !state.enabled) {
-      gestureListenersAttached = true;
-      window.addEventListener("pointerdown", onFirstGesture, { capture: true, passive: true });
-      window.addEventListener("touchstart", onFirstGesture, { capture: true, passive: true });
+      attachSensors();
+      return;
     }
+
+    enableButton = document.createElement("button");
+    enableButton.type = "button";
+    enableButton.id = "enable-tilt";
+    enableButton.textContent = "[ enable tilt ]";
+    enableButton.style.cssText = `
+      position: fixed; z-index: 35; top: 18px; left: 50%; transform: translateX(-50%);
+      min-height: 34px; padding: 0 6px; border: 1px solid rgba(255,194,209,.25);
+      border-radius: 999px; background: rgba(5,5,7,.78); color: #ffe3ec;
+      backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      font: 600 11px/1.2 Consolas, Menlo, monospace; white-space: nowrap;
+      box-shadow: 0 6px 20px rgba(0,0,0,.48); cursor: pointer; touch-action: manipulation;
+    `;
+    document.body.appendChild(enableButton);
+    placeButton();
+    // The sound control mounts at DOMContentLoaded, after the room's module runs.
+    document.addEventListener("DOMContentLoaded", placeButton, { once: true });
+    window.addEventListener("resize", placeButton);
+    window.addEventListener("click", onGesture, { capture: true, passive: true });
+    window.addEventListener("touchend", onGesture, { capture: true, passive: true });
+  }
+
+  async function requestEnable() {
+    start();
+    return pendingPermission ?? state.enabled;
   }
 
   function step(dt) {
@@ -121,18 +179,18 @@ export function createGyroTracker(options = {}) {
 
   function resetCalibration() {
     state.calibrated = false;
-    state.rawTiltX = 0;
-    state.rawTiltY = 0;
+    state.rawTiltX = state.tiltX = 0;
+    state.rawTiltY = state.tiltY = 0;
   }
 
   function destroy() {
     destroyed = true;
+    removePermissionUI();
+    if (!state.enabled) return;
+    window.removeEventListener("deviceorientation", onDeviceOrientation, true);
+    window.removeEventListener("devicemotion", onDeviceMotion, true);
     state.enabled = false;
-    detachGestureListeners();
-    if (orientationAttached) {
-      window.removeEventListener("deviceorientation", onDeviceOrientation, true);
-      orientationAttached = false;
-    }
+    resetCalibration();
   }
 
   return {

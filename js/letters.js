@@ -295,13 +295,7 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
     restDamping: 14,
   });
 
-  const gyro = createGyroTracker({
-    maxTiltX: 16,
-    maxTiltY: 16,
-    gainX: 0.38,
-    gainY: 0.42,
-    smoothingHz: 8.5,
-  });
+  const gyro = createGyroTracker();
 
   // Pointer drag state on raised envelope
   const drag = {
@@ -514,7 +508,6 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
     drag.active = false;
     drag.totalTravel = 0;
     gimbal.reset(0);
-    gyro.resetCalibration();
 
     mountForegroundEnvelope(letter);
 
@@ -641,10 +634,10 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
     drag.lastMoveTime = performance.now();
     drag.velTiltX = 0;
     drag.velTiltY = 0;
-    drag.anchorTiltX = gimbal.curX;
-    drag.anchorTiltY = gimbal.curY;
-    drag.targetTiltX = gimbal.curX;
-    drag.targetTiltY = gimbal.curY;
+    // Keep the live sensor contribution separate from the pointer's starting pose.
+    const { tiltX, tiltY } = gyro.getState();
+    drag.anchorTiltX = drag.targetTiltX = gimbal.curX - tiltX;
+    drag.anchorTiltY = drag.targetTiltY = gimbal.curY - tiltY;
     drag.totalTravel = 0;
     drag.hitSeal = Boolean(e.target.closest?.(".wax-seal"));
     drag.swipedPast = false;
@@ -760,23 +753,9 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
       const idleX = Math.sin(elapsed * 0.9) * 1.1;
       const idleY = Math.cos(elapsed * 0.72) * 1.1;
 
-      let goalX = idleX;
-      let goalY = idleY;
-      if (drag.active) {
-        goalX = drag.targetTiltX;
-        goalY = drag.targetTiltY;
-      } else {
-        if (gyroState.enabled && gyroState.calibrated) {
-          goalX += gyroState.tiltX;
-          goalY += gyroState.tiltY;
-        }
-        if (hoverActive) {
-          goalX += hoverTiltX;
-          goalY += hoverTiltY;
-        }
-      }
-
-      gimbal.step(dt, goalX, goalY, drag.active);
+      const goalX = drag.active ? drag.targetTiltX : idleX + (hoverActive ? hoverTiltX : 0);
+      const goalY = drag.active ? drag.targetTiltY : idleY + (hoverActive ? hoverTiltY : 0);
+      gimbal.step(dt, goalX + gyroState.tiltX, goalY + gyroState.tiltY, drag.active);
       if (inspectGimbalEl) {
         const bobY = Math.sin(elapsed * 1.1) * 4.2;
         inspectGimbalEl.style.transform = `translate3d(0, ${bobY.toFixed(2)}px, 0) rotateX(${gimbal.curX.toFixed(

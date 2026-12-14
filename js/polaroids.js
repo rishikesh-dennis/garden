@@ -130,11 +130,6 @@ export function createPolaroidViewer(elements, options = {}) {
   });
 
   const gyro = createGyroTracker({
-    maxTiltX: 18,
-    maxTiltY: 18,
-    gainX: 0.4,
-    gainY: 0.45,
-    smoothingHz: 9.0,
     onStateChange: (enabled) => options.onGyroChange?.(enabled),
   });
 
@@ -324,24 +319,9 @@ export function createPolaroidViewer(elements, options = {}) {
     const idleTiltX = Math.sin(elapsed * 0.85) * 1.45;
     const idleTiltY = Math.cos(elapsed * 0.68) * 1.45;
 
-    let goalX = idleTiltX;
-    let goalY = idleTiltY;
-
-    if (drag.active) {
-      goalX = drag.targetTiltX;
-      goalY = drag.targetTiltY;
-    } else {
-      if (gyroState.enabled && gyroState.calibrated) {
-        goalX += gyroState.tiltX;
-        goalY += gyroState.tiltY;
-      }
-      if (hoverActive) {
-        goalX += hoverTiltX;
-        goalY += hoverTiltY;
-      }
-    }
-
-    gimbal.step(dt, goalX, goalY, drag.active);
+    const goalX = drag.active ? drag.targetTiltX : idleTiltX + (hoverActive ? hoverTiltX : 0);
+    const goalY = drag.active ? drag.targetTiltY : idleTiltY + (hoverActive ? hoverTiltY : 0);
+    gimbal.step(dt, goalX + gyroState.tiltX, goalY + gyroState.tiltY, drag.active);
 
     if (gimbalEl) {
       gimbalEl.style.transform = `translate3d(0, ${idleBobY.toFixed(2)}px, 0) rotateX(${gimbal.curX.toFixed(
@@ -390,10 +370,10 @@ export function createPolaroidViewer(elements, options = {}) {
     drag.lastMoveTime = performance.now();
     drag.velTiltX = 0;
     drag.velTiltY = 0;
-    drag.anchorTiltX = gimbal.curX;
-    drag.anchorTiltY = gimbal.curY;
-    drag.targetTiltX = gimbal.curX;
-    drag.targetTiltY = gimbal.curY;
+    // The frame loop adds live tilt, so capture only the pointer's part of the pose.
+    const { tiltX, tiltY } = gyro.getState();
+    drag.anchorTiltX = drag.targetTiltX = gimbal.curX - tiltX;
+    drag.anchorTiltY = drag.targetTiltY = gimbal.curY - tiltY;
     drag.totalTravel = 0;
     drag.startTime = drag.lastMoveTime;
     gimbal.targetScale = 1.028;
@@ -499,7 +479,6 @@ export function createPolaroidViewer(elements, options = {}) {
   window.addEventListener("pointercancel", onPointerUp);
   stageEl.addEventListener("pointerleave", onPointerLeave);
 
-  // Start default gyroscope tracking automatically (with silent first-gesture request on iOS)
   gyro.start();
 
   async function start() {
