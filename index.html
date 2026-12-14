@@ -39,6 +39,14 @@
       }
 
       @media (max-width: 680px) {
+        /* Keep the tilt prompt centered while the long sound label is visible. */
+        body:has(#enable-tilt) .garden-sound-toggle {
+          right: max(10px, env(safe-area-inset-right));
+          padding: 0 6px;
+          font-size: 10.5px;
+          letter-spacing: 0;
+        }
+
         .garden-sound-toggle {
           top: max(12px, env(safe-area-inset-top));
           right: max(12px, env(safe-area-inset-right));
@@ -52,11 +60,14 @@
   <body>
     <script src="js/transitions.js"></script>
     <script src="js/soundscape.js"></script>
+    <script type="module" src="js/tilt-gimbal.js"></script>
     <canvas id="heart-canvas" role="group" aria-label="Heart welcome and keepsake locket"
       aria-description="After the doors open, choose Garden, Letters, or Keepsakes. L toggles the doors. Escape closes a viewer."
       aria-keyshortcuts="L R Space"></canvas>
     <script type="module">
       import { createHomeHeart } from "./js/home-heart.js";
+
+      window.initGlobalTiltPrompt?.();
 
       const canvas = document.getElementById("heart-canvas");
       const params = new URLSearchParams(window.location.search);

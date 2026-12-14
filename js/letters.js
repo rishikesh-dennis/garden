@@ -173,7 +173,7 @@ function escapeHtml(str) {
 function createEnvelopeMarkup(letter, { isInteractive = false } = {}) {
   const symbol = escapeHtml(letter.sealSymbol || "♥");
   const num = escapeHtml(letter.number || "no. 01");
-  const postmark = escapeHtml(letter.postmark || "");
+  const postmark = escapeHtml(letter.postmark || "").replace("→", '<span class="postmark-arrow">-&gt;</span>');
 
   return `
     <div class="envelope-body">
@@ -195,35 +195,29 @@ function createEnvelopeMarkup(letter, { isInteractive = false } = {}) {
       <div class="envelope-frame" aria-hidden="true">
         <span class="corner corner--tl">╔</span>
         <span class="corner corner--tr">╗</span>
-        <span class="corner corner--bl">╚</span>
-        <span class="corner corner--br">╝</span>
+        <span class="corner corner--bl">└</span>
+        <span class="corner corner--br">┘</span>
       </div>
 
+      <div class="envelope-postmark" aria-hidden="true">
+        <div class="postmark-top">[ ✦ post ] ≈≈</div>
+        <div class="postmark-loc">${postmark}</div>
+      </div>
       <div class="envelope-dispatch">${num}</div>
+    </div>
 
-      <div class="envelope-flap-hinge">
-        <div class="envelope-flap-front">
-          <svg class="flap-svg" viewBox="0 0 300 176" preserveAspectRatio="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="flapGrad-${escapeHtml(letter.id)}-${isInteractive ? "fg" : "bg"}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="var(--env-flap-top)" />
-                <stop offset="100%" stop-color="var(--env-flap-bottom)" />
-              </linearGradient>
-            </defs>
-            <path d="M0 0 L300 0 L150 172 Z" fill="url(#flapGrad-${escapeHtml(letter.id)}-${isInteractive ? "fg" : "bg"})" />
-            <path d="M0 0 L150 172 L300 0" fill="none" stroke="var(--env-border)" stroke-width="1.25" />
-          </svg>
-          <div class="envelope-postmark" aria-hidden="true">
-            <div class="postmark-top">[ &#10022; post ] &nbsp;&#8776;&#8776;&#8776;</div>
-            <div class="postmark-loc">${postmark}</div>
-          </div>
-        </div>
-        <div class="envelope-flap-inner" aria-hidden="true">
-          <svg class="flap-svg" viewBox="0 0 300 176" preserveAspectRatio="none">
-            <path d="M0 0 L300 0 L150 172 Z" fill="var(--env-lining)" />
-            <path d="M0 0 L150 172 L300 0" fill="none" stroke="var(--env-border)" stroke-width="1.25" />
-          </svg>
-        </div>
+    <div class="envelope-flap-hinge">
+      <div class="envelope-flap-front">
+        <svg class="flap-svg" viewBox="0 0 300 172" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="flapGrad-${escapeHtml(letter.id)}-${isInteractive ? "fg" : "bg"}" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--env-flap-top)" />
+              <stop offset="100%" stop-color="var(--env-flap-bottom)" />
+            </linearGradient>
+          </defs>
+          <path d="M0 0 L300 0 L150 172 Z" fill="url(#flapGrad-${escapeHtml(letter.id)}-${isInteractive ? "fg" : "bg"})" />
+          <path d="M0 0 L150 172 L300 0" fill="none" stroke="var(--env-border)" stroke-width="1.25" />
+        </svg>
 
         <button
           type="button"
@@ -237,14 +231,18 @@ function createEnvelopeMarkup(letter, { isInteractive = false } = {}) {
         </button>
       </div>
 
-      ${
-        isInteractive
-          ? '<div class="flap-hit-zone" aria-hidden="true"></div>'
-          : ""
-      }
-      <div class="envelope-sheen" aria-hidden="true"></div>
+      <div class="envelope-flap-back" aria-hidden="true"></div>
     </div>
+
+    ${isInteractive ? '<div class="flap-hit-zone" aria-hidden="true"></div>' : ""}
+    <div class="envelope-sheen" aria-hidden="true"></div>
   `;
+}
+
+// The broken wax stays on the pocket, retaining the same tap target when reopened.
+function restBrokenSeal(envelope) {
+  const seal = envelope.querySelector(".envelope-flap-front .wax-seal");
+  if (seal) envelope.querySelector(".envelope-body").appendChild(seal);
 }
 
 /**
@@ -345,6 +343,7 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
       if (!slot) continue;
       const isOpened = unsealedSet.has(letter.id);
       slot.classList.toggle("is-unsealed", isOpened);
+      if (isOpened) restBrokenSeal(slot);
       const sealWhole = slot.querySelector(".seal-whole");
       if (sealWhole) sealWhole.setAttribute("aria-hidden", isOpened ? "true" : "false");
     }
@@ -468,6 +467,7 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
     fgCard.className = `envelope-card envelope-card--fg ${isUnsealed ? "is-unsealed" : ""}`;
     applyThemeVars(fgCard, letter.theme);
     fgCard.innerHTML = createEnvelopeMarkup(letter, { isInteractive: true });
+    if (isUnsealed) restBrokenSeal(fgCard);
     inspectEnvelopeWrapEl.appendChild(fgCard);
 
     fgEls = {
@@ -573,6 +573,7 @@ export function createLettersRoom(elements, letters = LETTERS_DATA) {
 
     if (fgEls?.card) {
       fgEls.card.classList.add("is-unsealed", "is-cracking");
+      restBrokenSeal(fgEls.card);
     }
     if (inspectPromptEl) inspectPromptEl.hidden = true;
 

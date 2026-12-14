@@ -129,6 +129,7 @@
         display: flex;
         flex-direction: column;
         align-items: center;
+        pointer-events: none;
         transform-style: preserve-3d;
         transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
           opacity 0.24s ease;
@@ -160,6 +161,7 @@
       /* 2. Mid Gimbal Wrapper: purely JS rAF-driven 3D spring tilt & idle float (no CSS transition!) */
       .polaroid-gimbal {
         width: clamp(288px, 34vw, 352px);
+        pointer-events: auto;
         transform-style: preserve-3d;
         will-change: transform;
       }
@@ -168,6 +170,8 @@
       .polaroid-card {
         position: relative;
         width: 100%;
+        touch-action: manipulation;
+        -webkit-touch-callout: none;
         transform-style: preserve-3d;
         transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
       }
@@ -179,6 +183,7 @@
       .polaroid-face {
         position: relative;
         width: 100%;
+        pointer-events: auto;
         padding: 16px 16px 56px;
         border-radius: 3px;
         backface-visibility: hidden;
@@ -187,6 +192,11 @@
           0 8px 20px rgba(0, 0, 0, 0.50),
           inset 0 1px 0 rgba(255, 255, 255, 0.85);
         transition: background 0.32s ease;
+      }
+
+      /* The photo, stamp and sheen all share the face's full tap target. */
+      .polaroid-face > * {
+        pointer-events: none;
       }
 
       /* Paper grain overlay (SVG micro-noise) */
@@ -201,6 +211,7 @@
       }
 
       .polaroid-front {
+        transform: translateZ(1px);
         background: linear-gradient(160deg, var(--paper-front) 0%, var(--paper-front-edge) 100%);
       }
 
@@ -211,7 +222,7 @@
       .polaroid-back {
         position: absolute;
         inset: 0;
-        transform: rotateY(180deg);
+        transform: rotateY(180deg) translateZ(1px);
         display: flex;
         flex-direction: column;
         justify-content: space-between;
@@ -399,6 +410,7 @@
       /* Single-Row Bottom Frosted-Glass Control Pill Bar */
       .bottom-dock {
         position: fixed;
+        pointer-events: none;
         z-index: 32;
         bottom: max(22px, calc(18px + env(safe-area-inset-bottom, 0px)));
         left: 50%;
@@ -424,6 +436,7 @@
       }
 
       .pill-btn {
+        pointer-events: auto;
         appearance: none;
         -webkit-appearance: none;
         border: 1px solid transparent;
@@ -503,6 +516,9 @@
       .film-menu.is-open {
         opacity: 1;
         transform: translateX(-50%) translateY(0) scale(1);
+      }
+
+      .film-menu.is-open .film-option {
         pointer-events: auto;
       }
 
@@ -559,6 +575,14 @@
       }
 
       @media (max-width: 680px) {
+        /* Keep the tilt prompt centered while the long sound label is visible. */
+        body:has(#enable-tilt) .garden-sound-toggle {
+          right: max(10px, env(safe-area-inset-right));
+          padding: 0 6px;
+          font-size: 10.5px;
+          letter-spacing: 0;
+        }
+
         .stage {
           padding: 58px 12px 92px;
         }
@@ -648,7 +672,7 @@
             role="button"
             tabindex="0"
             aria-pressed="false"
-            aria-label="Floating Polaroid card, double click to flip"
+            aria-label="Floating Polaroid card, double-tap or double-click anywhere to flip"
           >
             <div id="polaroid-front" class="polaroid-face polaroid-front">
               <div class="polaroid-well">

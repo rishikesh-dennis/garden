@@ -150,8 +150,9 @@ export function createPolaroidViewer(elements, options = {}) {
     targetTiltY: 0,
     totalTravel: 0,
     startTime: 0,
-    lastTapAt: 0,
+    startedOnCard: false,
   };
+  let lastTap = null;
 
   let hoverTiltX = 0;
   let hoverTiltY = 0;
@@ -230,6 +231,7 @@ export function createPolaroidViewer(elements, options = {}) {
   }
 
   function setFlipped(nextFlipped) {
+    lastTap = null;
     isFlipped = Boolean(nextFlipped);
     if (cardEl) {
       cardEl.classList.toggle("is-flipped", isFlipped);
@@ -256,6 +258,7 @@ export function createPolaroidViewer(elements, options = {}) {
 
   function stepSlide(delta) {
     if (slides.length <= 1 || isTransitioning) return;
+    lastTap = null;
     isTransitioning = true;
     const nextIdx = ((activeIndex + delta) % slides.length + slides.length) % slides.length;
     const dir = delta >= 0 ? 1 : -1;
@@ -357,10 +360,22 @@ export function createPolaroidViewer(elements, options = {}) {
     rafId = requestAnimationFrame(frame);
   }
 
-  function onPointerDown(e) {
-    if (e.target.closest?.("button, a, .bottom-dock, .film-menu")) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+  function onStagePointerDown(e) {
+    // Background drags still tilt the gimbal, but cannot start a card tap.
+    if (!gimbalEl.contains(e.target)) onPointerDown(e);
+  }
 
+  function onPointerDown(e) {
+    if (e.button !== 0 || e.target.closest?.("button, a, .bottom-dock, .film-menu")) return;
+    if (drag.active) {
+      drag.startedOnCard = false;
+      lastTap = null;
+      return;
+    }
+
+    // Capture retargets pointerup, so remember the surface before capture.
+    drag.startedOnCard = e.currentTarget === gimbalEl;
+    if (!drag.startedOnCard) lastTap = null;
     drag.active = true;
     drag.pointerId = e.pointerId;
     drag.startX = e.clientX;
@@ -379,9 +394,9 @@ export function createPolaroidViewer(elements, options = {}) {
     gimbal.targetScale = 1.028;
 
     try {
-      stageEl.setPointerCapture?.(e.pointerId);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
     } catch {
-      // Ignore synthetic CDP captures
+      // The window listeners can still finish a gesture without capture.
     }
   }
 
@@ -426,13 +441,32 @@ export function createPolaroidViewer(elements, options = {}) {
 
   function onPointerUp(e) {
     if (!drag.active || e.pointerId !== drag.pointerId) return;
-    const elapsedMs = performance.now() - drag.startTime;
+    const now = performance.now();
+    const elapsedMs = now - drag.startTime;
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
 
     drag.active = false;
     drag.pointerId = null;
     gimbal.targetScale = 1.0;
+
+    if (e.type === "pointercancel") {
+      lastTap = null;
+      return;
+    }
+
+    const travel = drag.totalTravel + Math.hypot(e.clientX - drag.lastX, e.clientY - drag.lastY);
+    if (drag.startedOnCard && !isTransitioning && elapsedMs < 320 && travel < 16) {
+      if (lastTap && lastTap.type === e.pointerType && now - lastTap.time <= 320 &&
+          Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 28) {
+        if (e.cancelable) e.preventDefault();
+        toggleFlip();
+      } else {
+        lastTap = { time: now, x: e.clientX, y: e.clientY, type: e.pointerType };
+      }
+      return;
+    }
+    lastTap = null;
 
     if (
       slides.length > 1 &&
@@ -451,16 +485,6 @@ export function createPolaroidViewer(elements, options = {}) {
         clamp(drag.velTiltY * 0.28, -85, 85)
       );
     }
-
-    if (drag.totalTravel < 12 && e.target.closest?.(".polaroid-card")) {
-      const now = performance.now();
-      if (now - drag.lastTapAt < 340) {
-        drag.lastTapAt = 0;
-        toggleFlip();
-      } else {
-        drag.lastTapAt = now;
-      }
-    }
   }
 
   function onPointerLeave() {
@@ -468,12 +492,14 @@ export function createPolaroidViewer(elements, options = {}) {
     hoverTiltX = 0;
     hoverTiltY = 0;
     if (drag.active) {
+      lastTap = null;
       drag.active = false;
       gimbal.targetScale = 1.0;
     }
   }
 
-  stageEl.addEventListener("pointerdown", onPointerDown);
+  gimbalEl.addEventListener("pointerdown", onPointerDown);
+  stageEl.addEventListener("pointerdown", onStagePointerDown);
   window.addEventListener("pointermove", onPointerMove, { passive: true });
   window.addEventListener("pointerup", onPointerUp);
   window.addEventListener("pointercancel", onPointerUp);
@@ -502,7 +528,8 @@ export function createPolaroidViewer(elements, options = {}) {
   function destroy() {
     running = false;
     if (rafId) cancelAnimationFrame(rafId);
-    stageEl.removeEventListener("pointerdown", onPointerDown);
+    gimbalEl.removeEventListener("pointerdown", onPointerDown);
+    stageEl.removeEventListener("pointerdown", onStagePointerDown);
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onPointerUp);

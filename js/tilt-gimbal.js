@@ -1,5 +1,24 @@
 // Shared Low-Pass Filtered Gyroscope Tracker & 3D Spring-Damper Gimbal Physics
-// Used cleanly by Polaroid collectibles (polaroids.html) and Vintage Envelopes (letters.html).
+// The heart asks once per tab. Each room calibrates its own sensor readings.
+
+const TILT_GRANTED_KEY = "garden_tilt_granted";
+let homeTracker;
+
+function hasTiltGrant() {
+  try {
+    return window.sessionStorage.getItem(TILT_GRANTED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+export function initGlobalTiltPrompt() {
+  if (typeof window.DeviceOrientationEvent?.requestPermission !== "function") return;
+  homeTracker ??= createGyroTracker();
+  homeTracker.start();
+}
+
+if (typeof window !== "undefined") window.initGlobalTiltPrompt = initGlobalTiltPrompt;
 
 export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -20,8 +39,7 @@ export function createGyroTracker(options = {}) {
   const orientation = browser && window.DeviceOrientationEvent;
   const motion = browser && window.DeviceMotionEvent;
   const supported = browser && Boolean(orientation || motion || "ondeviceorientation" in window || "ondevicemotion" in window);
-  const permissionAPI = orientation || motion;
-  const needsPermission = typeof permissionAPI?.requestPermission === "function";
+  const needsPermission = typeof orientation?.requestPermission === "function";
   const state = {
     supported,
     needsPermission,
@@ -100,8 +118,8 @@ export function createGyroTracker(options = {}) {
 
   function removePermissionUI() {
     if (!enableButton) return;
-    window.removeEventListener("click", onGesture, true);
-    window.removeEventListener("touchend", onGesture, true);
+    enableButton.removeEventListener("click", onGesture);
+    window.removeEventListener("pageshow", start);
     window.removeEventListener("resize", placeButton);
     document.removeEventListener("DOMContentLoaded", placeButton);
     enableButton.remove();
@@ -119,8 +137,13 @@ export function createGyroTracker(options = {}) {
 
   async function askPermission() {
     try {
-      const result = await permissionAPI.requestPermission();
+      const result = await orientation.requestPermission();
       if (result === "granted") {
+        try {
+          window.sessionStorage.setItem(TILT_GRANTED_KEY, "true");
+        } catch {
+          // Storage can be blocked. The current page can still use its grant.
+        }
         attachSensors();
         return state.enabled;
       }
@@ -138,18 +161,19 @@ export function createGyroTracker(options = {}) {
   }
 
   function start() {
-    if (!supported || destroyed || state.enabled || enableButton) return;
-    if (!needsPermission) {
+    if (!supported || destroyed || state.enabled) return;
+    if (!needsPermission || hasTiltGrant()) {
       attachSensors();
       return;
     }
+    if (enableButton) return;
 
     enableButton = document.createElement("button");
     enableButton.type = "button";
     enableButton.id = "enable-tilt";
     enableButton.textContent = "[ enable tilt ]";
     enableButton.style.cssText = `
-      position: fixed; z-index: 35; top: 18px; left: 50%; transform: translateX(-50%);
+      position: fixed; z-index: 60; top: 18px; left: 50%; transform: translateX(-50%);
       min-height: 34px; padding: 0 6px; border: 1px solid rgba(255,194,209,.25);
       border-radius: 999px; background: rgba(5,5,7,.78); color: #ffe3ec;
       backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
@@ -161,8 +185,9 @@ export function createGyroTracker(options = {}) {
     // The sound control mounts at DOMContentLoaded, after the room's module runs.
     document.addEventListener("DOMContentLoaded", placeButton, { once: true });
     window.addEventListener("resize", placeButton);
-    window.addEventListener("click", onGesture, { capture: true, passive: true });
-    window.addEventListener("touchend", onGesture, { capture: true, passive: true });
+    // A restored page may have been cached before another room got permission.
+    window.addEventListener("pageshow", start);
+    enableButton.addEventListener("click", onGesture);
   }
 
   async function requestEnable() {
