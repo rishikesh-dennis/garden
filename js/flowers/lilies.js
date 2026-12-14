@@ -10,6 +10,7 @@ import {
   KIND_LILY_WHITE_PETAL,
   KIND_LILY_PINK_PETAL,
   KIND_LILY_GOLD_PETAL,
+  KIND_LILAC_PETAL,
   COL_STEM_DEEP,
   COL_STEM_HIGH,
   KEY_DIR,
@@ -162,6 +163,41 @@ export const LILY_THEMES = {
     budTip: [217, 119, 6],
     bounceTint: [254, 215, 110],
     sssTint: [255, 248, 200],
+  },
+  lilac: {
+    key: "lilac",
+    petalKind: KIND_LILAC_PETAL,
+    outerEdge: [233, 213, 255],       // #e9d5ff soft lilac rim mist
+    outerMid: [245, 243, 255],        // #f5f3ff pearl-lavender blade
+    outerTip: [255, 255, 255],
+    reverseSepal: [214, 228, 218],
+    veinTint: [192, 132, 252],        // #c084fc orchid veining
+    pastelEdge: [243, 232, 255],
+    blush: [216, 180, 254],           // #d8b4fe soft lavender flame feather
+    spineLow: [147, 51, 234],         // #9333ea rich amethyst throat
+    spineMid: [168, 85, 247],         // #a855f7 luminous twilight purple
+    spineHigh: [192, 132, 252],
+    spineCrease: [107, 33, 168],      // #6b21a8 deep plum midrib crease
+    throatTint: [168, 85, 247],
+    throatWeight: 0.62,
+    flameWidth: 0.62,
+    flameFeatherEnd: 0.84,
+    starCore: [214, 245, 176],
+    starMid: [232, 250, 208],
+    nectary: [243, 252, 224],
+    speckleCount: 58,
+    speckleMaxU: 0.60,
+    speckleMaxV: 0.48,
+    speckleA: [107, 33, 168],
+    speckleB: [88, 28, 135],
+    speckleC: [59, 7, 100],
+    antherDark: [161, 98, 7],
+    antherMid: [234, 179, 8],
+    antherBright: [254, 240, 138],
+    budBase: [233, 213, 255],
+    budTip: [168, 85, 247],
+    bounceTint: [233, 213, 255],
+    sssTint: [243, 232, 255],
   },
 };
 
@@ -494,56 +530,32 @@ const BLOOM_TEXTURES_BY_THEME = {
   gold: LILY_BLOOMS.map((b) =>
     Array.from({ length: 6 }, (_, p) => createTepalTextureLUT(b.seed * 19 + p * 37, p % 2 === 1, LILY_THEMES.gold))
   ),
+  lilac: LILY_BLOOMS.map((b) =>
+    Array.from({ length: 6 }, (_, p) => createTepalTextureLUT(b.seed * 19 + p * 37, p % 2 === 1, LILY_THEMES.lilac))
+  ),
 };
 
-export function createScene(eng, variantKey = "white") {
+const STAMP_TEX_CACHE = {};
+export function getLilyStampTextures(themeKey = "white") {
+  const key = LILY_THEMES[themeKey] ? themeKey : "white";
+  if (!STAMP_TEX_CACHE[key]) {
+    const theme = LILY_THEMES[key];
+    STAMP_TEX_CACHE[key] = Array.from({ length: 6 }, (_, p) =>
+      createTepalTextureLUT(311 + p * 37, p % 2 === 1, theme)
+    );
+  }
+  return STAMP_TEX_CACHE[key];
+}
+
+export function createLilyStamp(eng) {
   const {
-    cam, rotOut, projOut, bezOut, nTmp, anchorPosTmp, shadeOut,
+    cam, rotOut, projOut, nTmp, shadeOut,
     meshWX, meshWY, meshWZ, meshPX, meshPY, meshPZ, meshNX, meshNY, meshNZ, meshU, meshV,
     tubeLX, tubeLY, tubeLZ, tubeMX, tubeMY, tubeMZ, tubeRX, tubeRY, tubeRZ, tubeT,
   } = eng;
 
-  const isMixed = variantKey === "bouquet";
-  const singleTheme = LILY_THEMES[variantKey] || LILY_THEMES.white;
-  const bloomThemes = LILY_BLOOMS.map((_, idx) =>
-    isMixed ? LILY_THEMES[BOUQUET_BLOOM_COLORS[idx % BOUQUET_BLOOM_COLORS.length]] : singleTheme
-  );
-  const budThemes = LILY_BUDS.map((_, idx) =>
-    isMixed ? LILY_THEMES[BOUQUET_BUD_COLORS[idx % BOUQUET_BUD_COLORS.length]] : singleTheme
-  );
-  const activeBloomTextures = LILY_BLOOMS.map((_, idx) => BLOOM_TEXTURES_BY_THEME[bloomThemes[idx].key][idx]);
-
-  const stemSprings = createSpringArray(LILY_STEMS.length);
-  const budSprings = new Float32Array(LILY_BUDS.length * B_STRIDE);
-  const bloomSprings = createSpringArray(LILY_BLOOMS.length);
-  const tepalSprings = createSpringArray(LILY_BLOOMS.length * 6);
-  const leafSprings = createSpringArray(LILY_LEAVES.length);
-  const bloomEmitCooldown = new Float32Array(LILY_BLOOMS.length);
-
-  const stemP0 = LILY_STEMS.map((s) => new Float32Array(s.p0));
-  const stemP1 = LILY_STEMS.map((s) => new Float32Array(s.p1));
-  const stemP2 = LILY_STEMS.map((s) => new Float32Array(s.p2));
-  const stemP3 = LILY_STEMS.map((s) => new Float32Array(s.p3));
-  const stemGrow = new Float32Array(LILY_STEMS.length);
-
-  const budStemAnchor = LILY_BUDS.map(() => new Float32Array(3));
-  const budSocketPos = LILY_BUDS.map((b) => new Float32Array(b.headPos));
-  const budPedC1 = LILY_BUDS.map(() => new Float32Array(3));
-  const budPedC2 = LILY_BUDS.map((b) => new Float32Array(b.headPos));
-  const budPedGrow = new Float32Array(LILY_BUDS.length);
-  const budWindPitch = new Float32Array(LILY_BUDS.length);
-  const budWindYaw = new Float32Array(LILY_BUDS.length);
-  const budRollOffset = new Float32Array(LILY_BUDS.length);
-  const budStemBrushForce = LILY_STEMS.map(() => new Float32Array(4));
-  const _budAxis = new Float32Array(3);
-  const _stemTipRef = new Float32Array(3);
-  const _pedC1 = new Float32Array(3);
-  const _pedC2 = new Float32Array(3);
-  const _pedTip = new Float32Array(3);
-  const _anchorTan = new Float32Array(3);
-
   let _bA = 0, _bB = 0, _bC = 0;
-  let _activeBudTheme = singleTheme;
+  let _activeBudTheme = LILY_THEMES.white;
   function shadeBudHoisted(w0, w1, w2) {
     const a = _bA, b = _bB, c = _bC;
     const u = w0 * meshU[a] + w1 * meshU[b] + w2 * meshU[c];
@@ -581,7 +593,7 @@ export function createScene(eng, variantKey = "white") {
     return true;
   }
 
-  function drawBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0, theme = singleTheme) {
+  function drawBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0, theme = LILY_THEMES.white) {
     if (swellGrow <= 0.04) return;
     _activeBudTheme = theme;
     const len = spec.length * (0.42 + 0.58 * swellGrow);
@@ -640,7 +652,7 @@ export function createScene(eng, variantKey = "white") {
 
   let _tA = 0, _tB = 0, _tC = 0;
   let _tIsInner = false, _tDirAngle = 0, _tClosedBlend = 0, _tTex = null;
-  let _activeBloomTheme = singleTheme;
+  let _activeBloomTheme = LILY_THEMES.white;
 
   function shadeCupHoisted(w0) {
     const m = smoothstep(0.15, 0.85, w0);
@@ -742,9 +754,14 @@ export function createScene(eng, variantKey = "white") {
     return true;
   }
 
-  function drawLilyBloom(bloomIdx, wx0, wy0, wz0, spec, openProgress, windPitch, windYaw, time) {
+  const p0W = [0, 0, 0];
+  const p1W = [0, 0, 0];
+  const p2W = [0, 0, 0];
+  const p3W = [0, 0, 0];
+
+  function drawBloom(bloomIdx, wx0, wy0, wz0, spec, openProgress, windPitch, windYaw, time, tepalSprings, tepalBaseIdx, theme, textures6, lod = "hero") {
     if (openProgress <= 0.01) return;
-    _activeBloomTheme = bloomThemes[bloomIdx];
+    _activeBloomTheme = theme;
 
     const scale = spec.scale;
     const pitchBlend = smoothstep(0.02, 0.62, openProgress);
@@ -752,7 +769,8 @@ export function createScene(eng, variantKey = "white") {
     const yaw = spec.yaw + windYaw;
     const roll = spec.roll;
 
-    const cupSegs = 8;
+    const isMid = lod === "mid";
+    const cupSegs = isMid ? 5 : 8;
     const cupR = scale * lerp(0.05, 0.11, smoothstep(0.0, 0.5, openProgress));
     rotateEulerInto(0, 0, 0.005 * scale, pitch, yaw, roll, rotOut);
     eng.projectToBufferInto(wx0 + rotOut[0], wy0 + rotOut[1], wz0 + rotOut[2], projOut);
@@ -770,21 +788,23 @@ export function createScene(eng, variantKey = "white") {
       eng.rasterizeTri(cx0, cy0, cz0, ax, ay, az, nTmp[0], nTmp[1], nTmp[2], shadeCupHoisted);
     }
 
-    const uSegs = 8;
-    const vSegs = 5;
+    const uSegs = isMid ? 4 : 8;
+    const vSegs = isMid ? 3 : 5;
     const stride = vSegs + 1;
-    const bloomTextures = activeBloomTextures[bloomIdx];
 
     for (let p = 0; p < 6; p++) {
       const isInner = p % 2 === 1;
       const rawT = clamp((openProgress - (isInner ? 0.06 : 0.0)) / (isInner ? 0.94 : 0.88), 0, 1);
       const tepalOpen = rawT * rawT * (3 - 2 * rawT) * 0.45 + easeOutCubic(rawT) * 0.55;
 
-      const tpIdx = (bloomIdx * 6 + p) * S_STRIDE;
-      const tSpX = tepalSprings[tpIdx];
-      const tSpY = tepalSprings[tpIdx + 1];
-      const tSpZ = tepalSprings[tpIdx + 2];
-      const tSpBend = tepalSprings[tpIdx + 6];
+      let tSpX = 0, tSpY = 0, tSpZ = 0, tSpBend = 0;
+      if (tepalSprings) {
+        const tpIdx = (tepalBaseIdx + p) * S_STRIDE;
+        tSpX = tepalSprings[tpIdx];
+        tSpY = tepalSprings[tpIdx + 1];
+        tSpZ = tepalSprings[tpIdx + 2];
+        tSpBend = tepalSprings[tpIdx + 6];
+      }
 
       const radialAngle = (p / 6) * Math.PI * 2 - Math.PI / 2 + tSpBend * 0.25;
       const cosR = Math.cos(radialAngle);
@@ -814,10 +834,7 @@ export function createScene(eng, variantKey = "white") {
         const openH = u * petalLen * Math.cos(sAngle * 0.72) * 0.60 + (isInner ? 0.016 * scale : 0.0) + Math.sin(u * Math.PI * 0.8) * chaliceArch * 0.65;
         const h = lerp(closedH, openH, hMorph);
 
-        const swell = Math.pow(
-          Math.max(0, Math.sin(Math.pow(u, isInner ? 0.76 : 0.68) * Math.PI)),
-          isInner ? 0.74 : 0.86
-        );
+        const swell = Math.pow(Math.max(0, Math.sin(Math.pow(u, isInner ? 0.76 : 0.68) * Math.PI)), isInner ? 0.74 : 0.86);
         const taper = isInner ? 1 - 0.24 * u : 1 - 0.34 * Math.pow(u, 1.25);
         const collar = 0.08 * (1 - u) * (1 - u);
         const envelope = clamp(swell * taper + collar, 0, 1.05);
@@ -830,8 +847,7 @@ export function createScene(eng, variantKey = "white") {
         for (let iv = 0; iv <= vSegs; iv++) {
           const v = (iv / vSegs) * 2 - 1;
           const ruffle = Math.sin(u * 22 + p * 2.1 + spec.seed) * ruffleAmp * (v * v);
-          const midribKeel =
-            (isInner ? 0.038 : 0.028) * scale * Math.max(0, 1 - Math.abs(v) * 2.5) * Math.sin(u * Math.PI);
+          const midribKeel = (isInner ? 0.038 : 0.028) * scale * Math.max(0, 1 - Math.abs(v) * 2.5) * Math.sin(u * Math.PI);
           const cupLift = (1 - v * v) * 0.024 * scale * Math.sin(u * Math.PI);
 
           const lat = v * halfW;
@@ -881,11 +897,11 @@ export function createScene(eng, variantKey = "white") {
 
       const midCol = vSegs >> 1;
       const tipMidIdx = uSegs * stride + midCol;
-      const baseMidIdx = 2 * stride + midCol;
+      const baseMidIdx = Math.min(2, uSegs) * stride + midCol;
       _tIsInner = isInner;
       _tDirAngle = Math.atan2(meshPY[tipMidIdx] - meshPY[baseMidIdx], meshPX[tipMidIdx] - meshPX[baseMidIdx]);
       _tClosedBlend = closedCup;
-      _tTex = bloomTextures[p];
+      _tTex = textures6[p];
 
       for (let iu = 0; iu < uSegs; iu++) {
         for (let iv = 0; iv < vSegs; iv++) {
@@ -905,13 +921,13 @@ export function createScene(eng, variantKey = "white") {
     const stamenExtend = easeOutCubic(clamp((openProgress - 0.45) / 0.55, 0, 1));
     if (stamenExtend > 0.05) {
       const stamenLen = scale * 0.56 * stamenExtend;
-      const p0W = [wx0, wy0, wz0];
-      const p1W = [0, 0, 0];
-      const p2W = [0, 0, 0];
-      const p3W = [0, 0, 0];
+      p0W[0] = wx0; p0W[1] = wy0; p0W[2] = wz0;
       const antherZBias = 0.028;
+      const filSegs = isMid ? 3 : 7;
+      const aSteps = isMid ? 2 : 4;
+      const stamenCount = 6;
 
-      for (let s = 0; s < 6; s++) {
+      for (let s = 0; s < stamenCount; s++) {
         const angle = (s / 6) * Math.PI * 2 + 0.26;
         const cosA = Math.cos(angle);
         const sinA = Math.sin(angle);
@@ -930,12 +946,11 @@ export function createScene(eng, variantKey = "white") {
         rotateEulerInto(cosA * spread * stamenLen + microSway, sinA * spread * stamenLen + 0.068 * scale, stamenLen * 0.78, pitch, yaw, roll, rotOut);
         p3W[0] = wx0 + rotOut[0]; p3W[1] = wy0 + rotOut[1]; p3W[2] = wz0 + rotOut[2];
 
-        eng.drawTube(p0W, p1W, p2W, p3W, 1.0, 0.0095 * scale, 0.0070 * scale, 7, true);
+        eng.drawTube(p0W, p1W, p2W, p3W, 1.0, 0.0095 * scale, 0.0070 * scale, filSegs, true);
 
         const antherLen = scale * 0.132 * stamenExtend;
         const antherW = scale * 0.042 * stamenExtend;
         const tangAngle = angle + Math.PI * 0.5 + 0.32;
-        const aSteps = 4;
 
         for (let ia = 0; ia <= aSteps; ia++) {
           const u = ia / aSteps;
@@ -982,7 +997,7 @@ export function createScene(eng, variantKey = "white") {
       p2W[0] = wx0 + rotOut[0]; p2W[1] = wy0 + rotOut[1]; p2W[2] = wz0 + rotOut[2];
       rotateEulerInto(0, 0.08 * scale, pistilLen, pitch, yaw, roll, rotOut);
       p3W[0] = wx0 + rotOut[0]; p3W[1] = wy0 + rotOut[1]; p3W[2] = wz0 + rotOut[2];
-      eng.drawTube(p0W, p1W, p2W, p3W, 1.0, 0.0095 * scale, 0.0125 * scale, 6, true);
+      eng.drawTube(p0W, p1W, p2W, p3W, 1.0, 0.0095 * scale, 0.0125 * scale, isMid ? 4 : 6, true);
 
       const lobeR = scale * 0.024 * stamenExtend;
       for (let l = 0; l < 3; l++) {
@@ -994,6 +1009,65 @@ export function createScene(eng, variantKey = "white") {
         eng.rasterizeTri(lx, ly - lSize, lz, lx - lSize, ly + lSize, lz, lx + lSize, ly + lSize, lz, shadeStigmaHoisted);
       }
     }
+  }
+
+  return { drawBud, drawBloom };
+}
+
+export function createScene(eng, variantKey = "white") {
+  const {
+    cam, rotOut, projOut, bezOut, nTmp, anchorPosTmp,
+  } = eng;
+  const lilyStamp = createLilyStamp(eng);
+
+  const isMixed = variantKey === "bouquet";
+  const singleTheme = LILY_THEMES[variantKey] || LILY_THEMES.white;
+  const bloomThemes = LILY_BLOOMS.map((_, idx) =>
+    isMixed ? LILY_THEMES[BOUQUET_BLOOM_COLORS[idx % BOUQUET_BLOOM_COLORS.length]] : singleTheme
+  );
+  const budThemes = LILY_BUDS.map((_, idx) =>
+    isMixed ? LILY_THEMES[BOUQUET_BUD_COLORS[idx % BOUQUET_BUD_COLORS.length]] : singleTheme
+  );
+  const activeBloomTextures = LILY_BLOOMS.map((_, idx) => BLOOM_TEXTURES_BY_THEME[bloomThemes[idx].key][idx]);
+
+  const stemSprings = createSpringArray(LILY_STEMS.length);
+  const budSprings = new Float32Array(LILY_BUDS.length * B_STRIDE);
+  const bloomSprings = createSpringArray(LILY_BLOOMS.length);
+  const tepalSprings = createSpringArray(LILY_BLOOMS.length * 6);
+  const leafSprings = createSpringArray(LILY_LEAVES.length);
+  const bloomEmitCooldown = new Float32Array(LILY_BLOOMS.length);
+
+  const stemP0 = LILY_STEMS.map((s) => new Float32Array(s.p0));
+  const stemP1 = LILY_STEMS.map((s) => new Float32Array(s.p1));
+  const stemP2 = LILY_STEMS.map((s) => new Float32Array(s.p2));
+  const stemP3 = LILY_STEMS.map((s) => new Float32Array(s.p3));
+  const stemGrow = new Float32Array(LILY_STEMS.length);
+
+  const budStemAnchor = LILY_BUDS.map(() => new Float32Array(3));
+  const budSocketPos = LILY_BUDS.map((b) => new Float32Array(b.headPos));
+  const budPedC1 = LILY_BUDS.map(() => new Float32Array(3));
+  const budPedC2 = LILY_BUDS.map((b) => new Float32Array(b.headPos));
+  const budPedGrow = new Float32Array(LILY_BUDS.length);
+  const budWindPitch = new Float32Array(LILY_BUDS.length);
+  const budWindYaw = new Float32Array(LILY_BUDS.length);
+  const budRollOffset = new Float32Array(LILY_BUDS.length);
+  const budStemBrushForce = LILY_STEMS.map(() => new Float32Array(4));
+  const _budAxis = new Float32Array(3);
+  const _stemTipRef = new Float32Array(3);
+  const _pedC1 = new Float32Array(3);
+  const _pedC2 = new Float32Array(3);
+  const _pedTip = new Float32Array(3);
+  const _anchorTan = new Float32Array(3);
+
+  function drawBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0, theme = singleTheme) {
+    lilyStamp.drawBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset, theme);
+  }
+
+  function drawLilyBloom(bloomIdx, wx0, wy0, wz0, spec, openProgress, windPitch, windYaw, time) {
+    lilyStamp.drawBloom(
+      bloomIdx, wx0, wy0, wz0, spec, openProgress, windPitch, windYaw, time,
+      tepalSprings, bloomIdx * 6, bloomThemes[bloomIdx], activeBloomTextures[bloomIdx], "hero"
+    );
   }
 
   function update(info, interaction) {

@@ -31,7 +31,12 @@ import {
   METADATA as BOUQUET_META,
   LAYOUT_PROFILE as BOUQUET_LAYOUT,
   createScene as createBouquetScene,
+  BOUQUET_CATALOG,
+  BOUQUET_PRESETS,
+  BABYS_BREATH_STYLES,
+  WRAP_STYLES,
 } from "./flowers/bouquet.js";
+export { BOUQUET_CATALOG, BOUQUET_PRESETS, BABYS_BREATH_STYLES, WRAP_STYLES };
 import {
   METADATA as ROSE_META,
   LAYOUT_PROFILE as ROSE_LAYOUT,
@@ -126,6 +131,10 @@ export function isRoseMode(modeId) {
   return ROSE_VARIANTS.some((v) => v.id === modeId);
 }
 
+export function isBouquetMode(modeId) {
+  return modeId === BOUQUET_META.id;
+}
+
 export const FLOWER_MODES = FLOWER_REGISTRY.map(({ id, label, subtitle, title }) => ({
   id,
   label,
@@ -200,7 +209,13 @@ export function createFlora(initialWidth = 1440, initialHeight = 900) {
 
   function getActiveMetadata() {
     const entry = registryById.get(activeMode) || FLOWER_REGISTRY[0];
-    return { id: entry.id, label: entry.label, subtitle: entry.subtitle, title: entry.title };
+    const cached = sceneCache.get(entry.id);
+    const meta = (cached && cached.metadata) || entry;
+    return { id: meta.id, label: meta.label, subtitle: meta.subtitle, title: meta.title };
+  }
+
+  function getBouquetController() {
+    return getScene(BOUQUET_META.id);
   }
 
   function resize(width, height) {
@@ -237,6 +252,7 @@ export function createFlora(initialWidth = 1440, initialHeight = 900) {
     setMode,
     getMode,
     getActiveMetadata,
+    getBouquetController,
     resetPhysics,
     triggerOrbitReset: eng.triggerOrbitReset,
     getOrbit: eng.getOrbit,

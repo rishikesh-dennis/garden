@@ -7,6 +7,10 @@ import {
   KIND_MIDRIB,
   KIND_ROSE_PETAL,
   KIND_ROSE_EDGE,
+  KIND_CARN_GOLD_PETAL,
+  KIND_CARN_GOLD_EDGE,
+  KIND_LILAC_PETAL,
+  KIND_LILAC_EDGE,
   KEY_DIR,
   RIM_DIR,
   S_STRIDE,
@@ -302,6 +306,103 @@ export const PINK_ROSE_THEME = {
   pollenOffset: 3,
 };
 
+const GOLD_ROSE_PALETTE = {
+  stops: [
+    [152, 82, 12],   // warm toasted-honey spiral depth
+    [206, 128, 22],  // sunlit amber inner cup
+    [245, 182, 48],  // champagne marigold midtone
+    [253, 218, 102], // buttercream gold petal shell
+    [254, 245, 198], // luminous ivory-gold scroll
+  ],
+  lipRgb: [255, 250, 224],
+  lipMix: 0.90,
+  crestRgb: [255, 254, 244],
+  crestMix: 0.96,
+  veinWeight: 0.30,
+  grooveRgb: [188, 114, 24],
+  grooveMix: 0.16,
+  warmCore: {
+    rgb: [254, 243, 199],
+    reachU: 0.48,
+    strength: 0.25,
+  },
+  petalKind: KIND_CARN_GOLD_PETAL,
+  edgeKind: KIND_CARN_GOLD_EDGE,
+};
+
+const LAVENDER_ROSE_PALETTE = {
+  stops: [
+    [104, 42, 158],  // deep plum-orchid spiral heart
+    [146, 78, 206],  // muted amethyst inner shell
+    [186, 134, 242], // soft lilac petal body
+    [218, 188, 252], // dreamy lavender-blush cup
+    [244, 234, 255], // pearl-lilac outer lip
+  ],
+  lipRgb: [248, 242, 255],
+  lipMix: 0.88,
+  crestRgb: [253, 248, 255],
+  crestMix: 0.96,
+  veinWeight: 0.30,
+  grooveRgb: [132, 70, 188],
+  grooveMix: 0.15,
+  warmCore: null,
+  petalKind: KIND_LILAC_PETAL,
+  edgeKind: KIND_LILAC_EDGE,
+};
+
+let _goldRoseTextures = null;
+let _lavenderRoseTextures = null;
+export function getGoldRoseTheme() {
+  if (!_goldRoseTextures) _goldRoseTextures = buildRosePetalTextures(GOLD_ROSE_PALETTE);
+  return {
+    textures: _goldRoseTextures,
+    petalKind: KIND_CARN_GOLD_PETAL,
+    edgeKind: KIND_CARN_GOLD_EDGE,
+    heartRgb: [168, 92, 14],
+    coreBounceRgb: [245, 178, 48],
+    coreBounceMix: 0.14,
+    sssRgb: [255, 246, 204],
+    sssMix: 0.18,
+    cupAOLo: 0.85,
+    cupAOHi: 1.05,
+    litBase: 0.94,
+    litKey: 0.20,
+    litMin: 0.78,
+    litMax: 1.15,
+    calyxDeep: [54, 104, 62],
+    calyxMid: [86, 145, 92],
+    calyxHigh: [136, 196, 136],
+    sepalTipRgb: [192, 168, 118],
+    glaucousStem: true,
+    pollenOffset: 18,
+  };
+}
+export function getLavenderRoseTheme() {
+  if (!_lavenderRoseTextures) _lavenderRoseTextures = buildRosePetalTextures(LAVENDER_ROSE_PALETTE);
+  return {
+    textures: _lavenderRoseTextures,
+    petalKind: KIND_LILAC_PETAL,
+    edgeKind: KIND_LILAC_EDGE,
+    heartRgb: [112, 48, 168],
+    coreBounceRgb: [176, 114, 236],
+    coreBounceMix: 0.12,
+    sssRgb: [243, 232, 255],
+    sssMix: 0.17,
+    cupAOLo: 0.85,
+    cupAOHi: 1.04,
+    litBase: 0.92,
+    litKey: 0.19,
+    litMin: 0.78,
+    litMax: 1.14,
+    calyxDeep: COL_CALYX_DEEP,
+    calyxMid: COL_CALYX_MID,
+    calyxHigh: COL_CALYX_HIGH,
+    sepalTipRgb: [178, 152, 206],
+    glaucousStem: false,
+    pollenOffset: 21,
+  };
+}
+
 // 7 Open Pastel-Pink Hybrid Tea Roses in a balanced, sculpted domed cluster
 export const ROSE_BLOOMS_SPEC = [
   {
@@ -516,74 +617,13 @@ export const ROSE_LEAVES_SPEC = [
   { stemIndex: 9, t: 0.44, side: -1, yaw: -0.18, slopeY: 0.36, len: 0.115, leaflets: 3, droop: 0.11, delay: 1.28 },
 ];
 
-export function createScene(eng, options = null) {
-  const opts = options || {};
-  const sceneMeta = opts.metadata || METADATA;
-  const sceneLayoutProfile = opts.layoutProfile || LAYOUT_PROFILE;
-  const sceneHullPts = opts.hullPts || ROSE_HULL_PTS;
-  const defaultTheme = opts.theme || PINK_ROSE_THEME;
-  const themesByKey = opts.themesByKey || null;
-  const rBlooms = opts.bloomSpecs || ROSE_BLOOMS_SPEC;
-  const rBuds = opts.budSpecs !== undefined ? opts.budSpecs : ROSE_BUDS_SPEC;
-  const rLeaves = opts.leafSpecs || ROSE_LEAVES_SPEC;
-  const mixedPollenOffset = opts.mixedPollenOffset;
-  const totalStems = rBlooms.length + rBuds.length;
-
-  function resolveTheme(spec) {
-    if (themesByKey && spec && spec.colorKey && themesByKey[spec.colorKey]) {
-      return themesByKey[spec.colorKey];
-    }
-    return defaultTheme;
-  }
-
+export function createRoseStamp(eng) {
   const {
-    cam,
-    rotOut,
-    projOut,
-    bezOut,
-    tanOut,
-    nTmp,
-    anchorPosTmp,
-    shadeOut,
-    meshWX,
-    meshWY,
-    meshWZ,
-    meshPX,
-    meshPY,
-    meshPZ,
-    meshNX,
-    meshNY,
-    meshNZ,
-    meshU,
-    meshV,
+    cam, rotOut, projOut, nTmp, shadeOut,
+    meshWX, meshWY, meshWZ, meshPX, meshPY, meshPZ, meshNX, meshNY, meshNZ, meshU, meshV,
   } = eng;
 
-  const roseStemSprings = createSpringArray(totalStems);
-  const roseBloomSprings = createSpringArray(rBlooms.length);
-  const roseWhorlSprings = createSpringArray(rBlooms.length * 4);
-  const roseBudSprings = new Float32Array(rBuds.length * B_STRIDE);
-  const roseLeafSprings = createSpringArray(rLeaves.length);
-  const roseEmitCooldown = new Float32Array(rBlooms.length);
-
-  const roseStemP0 = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const roseStemP1 = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const roseStemP2 = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const roseStemP3 = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const roseStemGrow = new Float32Array(totalStems);
-  const roseCalyxSocket = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const roseHeadActual = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const roseEffPitch = new Float32Array(totalStems);
-  const roseEffYaw = new Float32Array(totalStems);
-  const roseEffRoll = new Float32Array(totalStems);
-  const _rAxisTmp = new Float32Array(3);
-  const _thornTip = new Float32Array(3);
-  const _thornBaseA = new Float32Array(3);
-  const _thornBaseB = new Float32Array(3);
-  const _leafW0 = new Float32Array(3);
-  const _leafW1 = new Float32Array(3);
-
-  // Hoisted Rose Shaders
-  let _activeTheme = defaultTheme;
+  let _activeTheme = PINK_ROSE_THEME;
   let _rxA = 0, _rxB = 0, _rxC = 0, _rxIsSep = false;
   function shadeRoseCalyxHoisted(w0, w1, w2) {
     const a = _rxA, b = _rxB, c = _rxC;
@@ -630,16 +670,6 @@ export function createScene(eng, options = null) {
     return true;
   }
 
-  function shadeThornHoisted() {
-    shadeOut[0] = 86;
-    shadeOut[1] = 122;
-    shadeOut[2] = 68;
-    shadeOut[3] = 255;
-    shadeOut[4] = KIND_CALYX;
-    shadeOut[5] = 0.35;
-    return true;
-  }
-
   function shadeRoseHeartHoisted() {
     const hr = _activeTheme.heartRgb;
     shadeOut[0] = hr[0];
@@ -648,39 +678,6 @@ export function createScene(eng, options = null) {
     shadeOut[3] = 255;
     shadeOut[4] = _activeTheme.petalKind;
     shadeOut[5] = 0;
-    return true;
-  }
-
-  let _rlA = 0, _rlB = 0, _rlC = 0, _rlDirAngle = 0;
-  function shadeRoseLeafletHoisted(w0, w1, w2) {
-    const a = _rlA, b = _rlB, c = _rlC;
-    const u = w0 * meshU[a] + w1 * meshU[b] + w2 * meshU[c];
-    const v = w0 * meshV[a] + w1 * meshV[b] + w2 * meshV[c];
-    const iu = clamp((u * LEAF_U) | 0, 0, LEAF_U - 1);
-    const iv = clamp((((v + 1) * 0.5) * LEAF_V) | 0, 0, LEAF_V - 1);
-    const tp = (iu * LEAF_V + iv) * 4;
-    const kind = LEAFLET_TEXTURE[tp + 3];
-    if (kind === KIND_BG) {
-      return false;
-    }
-
-    const nx = w0 * meshNX[a] + w1 * meshNX[b] + w2 * meshNX[c];
-    const ny = w0 * meshNY[a] + w1 * meshNY[b] + w2 * meshNY[c];
-    const nz = w0 * meshNZ[a] + w1 * meshNZ[b] + w2 * meshNZ[c];
-    const vnx = nx * cam.cosYaw + (ny * cam.sinPitch + nz * cam.cosPitch) * cam.sinYaw;
-    const vny = ny * cam.cosPitch - nz * cam.sinPitch;
-    const vnz = -nx * cam.sinYaw + (ny * cam.sinPitch + nz * cam.cosPitch) * cam.cosYaw;
-
-    const keyDot = Math.abs(vnx * KEY_DIR[0] + vny * KEY_DIR[1] + vnz * KEY_DIR[2]);
-    const glossy = Math.pow(keyDot, 2.2) * 0.24;
-    const lit = clamp(0.76 + keyDot * 0.34, 0.62, 1.15);
-
-    shadeOut[0] = clamp(LEAFLET_TEXTURE[tp] * lit + 95 * glossy, 0, 255);
-    shadeOut[1] = clamp(LEAFLET_TEXTURE[tp + 1] * lit + 220 * glossy, 0, 255);
-    shadeOut[2] = clamp(LEAFLET_TEXTURE[tp + 2] * lit + 145 * glossy, 0, 255);
-    shadeOut[3] = 255;
-    shadeOut[4] = kind;
-    shadeOut[5] = _rlDirAngle;
     return true;
   }
 
@@ -737,15 +734,14 @@ export function createScene(eng, options = null) {
     return true;
   }
 
-  function drawRoseCalyxAndSepals(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, bloomOpen, isTightShoot) {
+  function drawCalyxAndSepals(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, bloomOpen, isTightShoot, lod = "hero") {
     if (calyxGrow <= 0.04) return;
-
-    // 1. Plump urceolate green receptacle cup welded tightly at base (u=0 -> socketR)
+    const isMid = lod === "mid";
     const hipH = scale * (isTightShoot ? 0.36 : 0.31) * (0.38 + 0.62 * calyxGrow);
     const maxHipR = scale * (isTightShoot ? 0.14 : 0.158) * (0.36 + 0.64 * calyxGrow);
     const socketR = 0.0088 * clamp(calyxGrow * 2.2, 0.45, 1.0);
-    const uSegs = 5;
-    const tSegs = 10;
+    const uSegs = isMid ? 2 : 5;
+    const tSegs = isMid ? 6 : 10;
     const stride = tSegs + 1;
 
     _rxIsSep = false;
@@ -788,15 +784,15 @@ export function createScene(eng, options = null) {
       }
     }
 
-    // 2. 5 Narrow Pointed Sepals curving outward & reflexing softly beneath lowest guard petals
     const sepOpen = smoothstep(0.08, 0.92, bloomOpen);
     const sepLen = scale * (isTightShoot ? 0.56 : 0.42) * clamp(calyxGrow * 1.1, 0.3, 1.0);
     const sepBaseW = scale * 0.090;
-    const sUSegs = 4;
+    const sUSegs = isMid ? 2 : 4;
+    const sepCount = isMid ? 0 : 5;
     _rxIsSep = true;
 
-    for (let isep = 0; isep < 5; isep++) {
-      const ang = (isep / 5) * Math.PI * 2 + 0.34;
+    for (let isep = 0; isep < sepCount; isep++) {
+      const ang = (isep / sepCount) * Math.PI * 2 + 0.34;
       const cosA = Math.cos(ang), sinA = Math.sin(ang);
       const perpX = -sinA, perpZ = cosA;
 
@@ -848,7 +844,7 @@ export function createScene(eng, options = null) {
     }
   }
 
-  function drawRosePetalMesh(wx0, wy0, wz0, p, y, rRoll, scale, spec, tierFrac, outerFrac, phi0, twistBias, flutter, r0, y0, rBelly, yBelly, rRim, yRim, arcHalf, rollOutAmt, rollDropAmt, cuspLift, wSpX, wSpY, wSpZ, uSegs, vSegs, texLut) {
+  function drawPetalMesh(wx0, wy0, wz0, p, y, rRoll, scale, spec, tierFrac, outerFrac, phi0, twistBias, flutter, r0, y0, rBelly, yBelly, rRim, yRim, arcHalf, rollOutAmt, rollDropAmt, cuspLift, wSpX, wSpY, wSpZ, uSegs, vSegs, texLut) {
     const stride = vSegs + 1;
     const { cellW, cellH } = eng.getCellPitch();
 
@@ -863,7 +859,6 @@ export function createScene(eng, options = null) {
       const radSpine = b0 * r0 + b1 * rBelly + b2 * rRim;
       const ySpine = b0 * y0 + b1 * yBelly + b2 * yRim;
 
-      // Spoon cup fan width + graceful reflex roll starting in upper third (u > 0.60)
       const uFan = smoothstep(0.0, 0.42, u);
       const arcHalfU = arcHalf * (0.28 + 0.72 * uFan);
       const curlU = smoothstep(0.60, 1.0, u);
@@ -875,8 +870,6 @@ export function createScene(eng, options = null) {
         const v2 = v * v;
         const phi = phi0 + v * arcHalfU + twistBias * u * 0.35;
 
-        // Smooth Hybrid Tea Rolled Upper Margin:
-        // curved scroll over upper edge with soft triangular pointed center peak + rounded outer wing fold
         const centerPoint = Math.pow(Math.max(0, 1 - absV * 1.35), 1.45);
         const wingRoll = Math.pow(absV, 1.65);
         const wingReflexR = rollOutAmt * (wingRoll * 0.55 + centerPoint * 0.85) * curlU * scale;
@@ -945,24 +938,25 @@ export function createScene(eng, options = null) {
     }
   }
 
-  function drawRoseBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, whorlBaseIdx, time) {
-    _activeTheme = resolveTheme(spec);
-    const texPool = _activeTheme.textures;
+  function drawBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, whorlSprings, whorlBaseIdx, time, theme = PINK_ROSE_THEME, lod = "hero") {
+    _activeTheme = theme;
+    const texPool = theme.textures;
     const scale = spec.scale;
     const p = spec.pitch + windPitch;
     const y = spec.yaw + windYaw;
     const rRoll = spec.roll;
+    const isMid = lod === "mid";
 
-    drawRoseCalyxAndSepals(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, openProgress, false);
+    drawCalyxAndSepals(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, openProgress, false, lod);
 
-    // Compact dark coral-pink inner spiral rose cone base so center never reveals background holes
     const heartR = scale * 0.14;
     rotateEulerInto(0, scale * 0.72 * clamp(calyxGrow * 1.15, 0.2, 1), 0, p, y, rRoll, rotOut);
     eng.projectToBufferInto(wx0 + rotOut[0], wy0 + rotOut[1], wz0 + rotOut[2], projOut);
     const hx = projOut[0], hy = projOut[1], hz = projOut[2];
-    for (let ih = 0; ih < 6; ih++) {
-      const a0 = (ih / 6) * Math.PI * 2;
-      const a1 = ((ih + 1) / 6) * Math.PI * 2;
+    const heartSegs = isMid ? 5 : 6;
+    for (let ih = 0; ih < heartSegs; ih++) {
+      const a0 = (ih / heartSegs) * Math.PI * 2;
+      const a1 = ((ih + 1) / heartSegs) * Math.PI * 2;
       rotateEulerInto(Math.cos(a0) * heartR, scale * 0.34, Math.sin(a0) * heartR, p, y, rRoll, rotOut);
       eng.projectToBufferInto(wx0 + rotOut[0], wy0 + rotOut[1], wz0 + rotOut[2], nTmp);
       const ax = nTmp[0], ay = nTmp[1], az = nTmp[2];
@@ -971,33 +965,31 @@ export function createScene(eng, options = null) {
       eng.rasterizeTri(hx, hy, hz, ax, ay, az, nTmp[0], nTmp[1], nTmp[2], shadeRoseHeartHoisted);
     }
 
-    const totalPetals = scale >= 0.144 ? 24 : 20;
+    const totalPetals = isMid ? 9 : (scale >= 0.144 ? 24 : 20);
     const budHeightEnv = clamp(calyxGrow * 1.15, 0.25, 1.0);
 
-    // Build Fibonacci spiral rose from pi=0 (tightest inner swirl) -> totalPetals-1 (outer guard shells)
     for (let pi = 0; pi < totalPetals; pi++) {
-      const outerFrac = pi / (totalPetals - 1); // 0 = inner spiral spire, 1 = outer guard petal
-
-      // Sequential botanical blooming: outer guard petals peel open earliest, inner spiral follows!
+      const outerFrac = pi / (totalPetals - 1);
       const petalDelay = (1 - outerFrac) * 0.42;
       const petalSpan = 0.58;
       const rawOpen = clamp((openProgress - petalDelay) / petalSpan, 0, 1);
       const petalOpen = rawOpen * rawOpen * (3 - 2 * rawOpen) * 0.40 + easeOutCubic(rawOpen) * 0.60;
 
-      // Partition whorls cleanly: 0=outermost guard, 1=lower-mid shell, 2=upper-mid cup, 3=inner core
       const wi = outerFrac >= 0.72 ? 0 : outerFrac >= 0.45 ? 1 : outerFrac >= 0.20 ? 2 : 3;
-      const wOff = (whorlBaseIdx + wi) * S_STRIDE;
-      const wSpX = roseWhorlSprings[wOff];
-      const wSpY = roseWhorlSprings[wOff + 1];
-      const wSpZ = roseWhorlSprings[wOff + 2];
-      const wBend = roseWhorlSprings[wOff + 6];
+      let wSpX = 0, wSpY = 0, wSpZ = 0, wBend = 0;
+      if (whorlSprings) {
+        const wOff = (whorlBaseIdx + wi) * S_STRIDE;
+        wSpX = roseWhorlSpringsLikeGet(whorlSprings, wOff);
+        wSpY = roseWhorlSpringsLikeGet(whorlSprings, wOff + 1);
+        wSpZ = roseWhorlSpringsLikeGet(whorlSprings, wOff + 2);
+        wBend = roseWhorlSpringsLikeGet(whorlSprings, wOff + 6);
+      }
 
       const jitPhi = (hash2D(pi, spec.seed, 19) - 0.5) * 0.14;
       const jitScale = 1 + (hash2D(spec.seed, pi, 37) - 0.5) * 0.08;
       const phi0 = pi * GOLDEN_ANGLE + spec.seed * 0.71 + jitPhi + wBend * 0.20;
       const flutter = Math.sin(time * 2.0 + spec.windPhase + pi * 1.35) * 0.022 * scale * petalOpen;
 
-      // Deep glossy spiral cup -> high peaked central spiral cone -> curled triangular outer shells
       const budR0 = scale * (0.032 + outerFrac * 0.095);
       const budY0 = scale * (0.31 + (1 - outerFrac) * 0.08);
       const budRBelly = scale * (0.075 + outerFrac * 0.21);
@@ -1009,17 +1001,14 @@ export function createScene(eng, options = null) {
       const openYBelly = scale * lerp(0.88, 0.56, Math.pow(outerFrac, 0.88));
       let openRRim, openYRim;
       if (outerFrac < 0.28) {
-        // Tight, concentric swirling spiral eye (distinct coiled rose vortex!)
         const eyeT = outerFrac / 0.28;
         openRRim = scale * lerp(0.032, 0.20, eyeT) * jitScale;
         openYRim = scale * lerp(1.06, 1.12, eyeT);
       } else if (outerFrac < 0.70) {
-        // Deep plump hybrid tea chalice cup walls (~1.25:1 proportion, never pancake flat)
         const midT = (outerFrac - 0.28) / 0.42;
         openRRim = scale * lerp(0.21, 0.58, midT) * jitScale;
         openYRim = scale * lerp(1.12, 0.86, midT);
       } else {
-        // Gracefully flared outer guard shells curving down above reflexed green sepals
         const guardT = (outerFrac - 0.70) / 0.30;
         openRRim = scale * lerp(0.59, 0.80, guardT) * jitScale;
         openYRim = scale * lerp(0.84, 0.46, guardT);
@@ -1032,20 +1021,20 @@ export function createScene(eng, options = null) {
       const rRim = lerp(budRRim, openRRim, petalOpen);
       const yRim = lerp(budYRim, openYRim, petalOpen);
 
-      const arcHalf = lerp(0.72, outerFrac < 0.28 ? 1.10 : outerFrac < 0.70 ? 1.00 : 0.90, petalOpen);
+      const baseArc = outerFrac < 0.28 ? 1.10 : outerFrac < 0.70 ? 1.00 : 0.90;
+      const arcHalf = lerp(0.72, isMid ? baseArc * 1.38 : baseArc, petalOpen);
       const twistBias = outerFrac < 0.28 ? 0.68 : 0.24;
 
-      // Smooth reflex corner fold engaging gracefully on mid & outer shells
       const reflexGate = smoothstep(0.26, 0.95, petalOpen);
       const rollOutAmt = reflexGate * (outerFrac < 0.26 ? 0.018 : lerp(0.068, 0.135, outerFrac));
       const rollDropAmt = reflexGate * (outerFrac < 0.26 ? 0.010 : lerp(0.048, 0.115, outerFrac));
       const cuspLift = reflexGate * (outerFrac > 0.28 ? lerp(0.024, 0.044, outerFrac) : 0.010);
 
-      const uSegs = outerFrac >= 0.52 && scale >= 0.142 ? 5 : 4;
-      const vSegs = outerFrac >= 0.52 && scale >= 0.142 ? 6 : 5;
+      const uSegs = isMid ? 2 : (outerFrac >= 0.52 && scale >= 0.142 ? 5 : 4);
+      const vSegs = isMid ? 3 : (outerFrac >= 0.52 && scale >= 0.142 ? 6 : 5);
       const texLut = texPool[(spec.seed + pi) % texPool.length];
 
-      drawRosePetalMesh(
+      drawPetalMesh(
         wx0, wy0, wz0, p, y, rRoll, scale, spec, outerFrac, outerFrac,
         phi0, twistBias, flutter, r0, y0, rBelly, yBelly, rRim, yRim,
         arcHalf, rollOutAmt, rollDropAmt, cuspLift, wSpX, wSpY, wSpZ,
@@ -1054,19 +1043,18 @@ export function createScene(eng, options = null) {
     }
   }
 
-  function drawRoseBud(wx0, wy0, wz0, bud, swellGrow, windPitch, windYaw, rollOffset) {
+  function drawBud(wx0, wy0, wz0, bud, swellGrow, windPitch, windYaw, rollOffset, theme = PINK_ROSE_THEME) {
     if (swellGrow <= 0.04) return;
-    _activeTheme = resolveTheme(bud);
-    const texPool = _activeTheme.textures;
+    _activeTheme = theme;
+    const texPool = theme.textures;
     const scale = bud.scale;
     const p = bud.pitch + windPitch;
     const y = bud.yaw + windYaw;
     const rRoll = bud.roll + rollOffset;
     const openFrac = bud.budOpen * smoothstep(0.32, 0.96, swellGrow);
 
-    drawRoseCalyxAndSepals(wx0, wy0, wz0, scale, p, y, rRoll, swellGrow, openFrac * 0.85, bud.isTightShoot);
+    drawCalyxAndSepals(wx0, wy0, wz0, scale, p, y, rRoll, swellGrow, openFrac * 0.85, bud.isTightShoot, "hero");
 
-    // Tall sleek pointed teardrop spiral bud cone nestled cleanly inside peeling green sepals
     const conePetals = bud.isTightShoot ? 4 : 7;
     const hGrow = smoothstep(0.16, 0.95, swellGrow);
     if (hGrow <= 0.05) return;
@@ -1082,13 +1070,138 @@ export function createScene(eng, options = null) {
       const yRim = scale * (bud.isTightShoot ? 0.98 : lerp(1.18, 0.96, f)) * hGrow;
       const texLut = texPool[(bud.seed + pi) % texPool.length];
 
-      drawRosePetalMesh(
+      drawPetalMesh(
         wx0, wy0, wz0, p, y, rRoll, scale, bud, f * 0.42, f * 0.55,
         phi0, 0.45, 0, r0, y0, rBelly, yBelly, rRim, yRim,
         0.84, openFrac * f * 0.09, openFrac * f * 0.04, openFrac * 0.035,
         0, 0, 0, 3, 4, texLut
       );
     }
+  }
+
+  return { drawBloom, drawBud };
+}
+
+function roseWhorlSpringsLikeGet(arr, idx) {
+  return arr[idx];
+}
+
+export function createScene(eng, options = null) {
+  const opts = options || {};
+  const sceneMeta = opts.metadata || METADATA;
+  const sceneLayoutProfile = opts.layoutProfile || LAYOUT_PROFILE;
+  const sceneHullPts = opts.hullPts || ROSE_HULL_PTS;
+  const defaultTheme = opts.theme || PINK_ROSE_THEME;
+  const themesByKey = opts.themesByKey || null;
+  const rBlooms = opts.bloomSpecs || ROSE_BLOOMS_SPEC;
+  const rBuds = opts.budSpecs !== undefined ? opts.budSpecs : ROSE_BUDS_SPEC;
+  const rLeaves = opts.leafSpecs || ROSE_LEAVES_SPEC;
+  const mixedPollenOffset = opts.mixedPollenOffset;
+  const totalStems = rBlooms.length + rBuds.length;
+
+  function resolveTheme(spec) {
+    if (themesByKey && spec && spec.colorKey && themesByKey[spec.colorKey]) {
+      return themesByKey[spec.colorKey];
+    }
+    return defaultTheme;
+  }
+
+  const roseStamp = createRoseStamp(eng);
+  const {
+    cam,
+    rotOut,
+    projOut,
+    bezOut,
+    tanOut,
+    nTmp,
+    anchorPosTmp,
+    shadeOut,
+    meshWX,
+    meshWY,
+    meshWZ,
+    meshPX,
+    meshPY,
+    meshPZ,
+    meshNX,
+    meshNY,
+    meshNZ,
+    meshU,
+    meshV,
+  } = eng;
+
+  const roseStemSprings = createSpringArray(totalStems);
+  const roseBloomSprings = createSpringArray(rBlooms.length);
+  const roseWhorlSprings = createSpringArray(rBlooms.length * 4);
+  const roseBudSprings = new Float32Array(rBuds.length * B_STRIDE);
+  const roseLeafSprings = createSpringArray(rLeaves.length);
+  const roseEmitCooldown = new Float32Array(rBlooms.length);
+
+  const roseStemP0 = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const roseStemP1 = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const roseStemP2 = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const roseStemP3 = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const roseStemGrow = new Float32Array(totalStems);
+  const roseCalyxSocket = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const roseHeadActual = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const roseEffPitch = new Float32Array(totalStems);
+  const roseEffYaw = new Float32Array(totalStems);
+  const roseEffRoll = new Float32Array(totalStems);
+  const _rAxisTmp = new Float32Array(3);
+  const _thornTip = new Float32Array(3);
+  const _thornBaseA = new Float32Array(3);
+  const _thornBaseB = new Float32Array(3);
+  const _leafW0 = new Float32Array(3);
+  const _leafW1 = new Float32Array(3);
+
+  function shadeThornHoisted() {
+    shadeOut[0] = 86;
+    shadeOut[1] = 122;
+    shadeOut[2] = 68;
+    shadeOut[3] = 255;
+    shadeOut[4] = KIND_CALYX;
+    shadeOut[5] = 0.35;
+    return true;
+  }
+
+  let _rlA = 0, _rlB = 0, _rlC = 0, _rlDirAngle = 0;
+  function shadeRoseLeafletHoisted(w0, w1, w2) {
+    const a = _rlA, b = _rlB, c = _rlC;
+    const u = w0 * meshU[a] + w1 * meshU[b] + w2 * meshU[c];
+    const v = w0 * meshV[a] + w1 * meshV[b] + w2 * meshV[c];
+    const iu = clamp((u * LEAF_U) | 0, 0, LEAF_U - 1);
+    const iv = clamp((((v + 1) * 0.5) * LEAF_V) | 0, 0, LEAF_V - 1);
+    const tp = (iu * LEAF_V + iv) * 4;
+    const kind = LEAFLET_TEXTURE[tp + 3];
+    if (kind === KIND_BG) {
+      return false;
+    }
+
+    const nx = w0 * meshNX[a] + w1 * meshNX[b] + w2 * meshNX[c];
+    const ny = w0 * meshNY[a] + w1 * meshNY[b] + w2 * meshNY[c];
+    const nz = w0 * meshNZ[a] + w1 * meshNZ[b] + w2 * meshNZ[c];
+    const vnx = nx * cam.cosYaw + (ny * cam.sinPitch + nz * cam.cosPitch) * cam.sinYaw;
+    const vny = ny * cam.cosPitch - nz * cam.sinPitch;
+    const vnz = -nx * cam.sinYaw + (ny * cam.sinPitch + nz * cam.cosPitch) * cam.cosYaw;
+
+    const keyDot = Math.abs(vnx * KEY_DIR[0] + vny * KEY_DIR[1] + vnz * KEY_DIR[2]);
+    const glossy = Math.pow(keyDot, 2.2) * 0.24;
+    const lit = clamp(0.76 + keyDot * 0.34, 0.62, 1.15);
+
+    shadeOut[0] = clamp(LEAFLET_TEXTURE[tp] * lit + 95 * glossy, 0, 255);
+    shadeOut[1] = clamp(LEAFLET_TEXTURE[tp + 1] * lit + 220 * glossy, 0, 255);
+    shadeOut[2] = clamp(LEAFLET_TEXTURE[tp + 2] * lit + 145 * glossy, 0, 255);
+    shadeOut[3] = 255;
+    shadeOut[4] = kind;
+    shadeOut[5] = _rlDirAngle;
+    return true;
+  }
+
+  function drawRoseBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, whorlBaseIdx, time) {
+    roseStamp.drawBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, roseWhorlSprings, whorlBaseIdx, time, resolveTheme(spec), "hero");
+  }
+
+  function drawRoseBud(wx0, wy0, wz0, bud, swellGrow, windPitch, windYaw, rollOffset) {
+    roseStamp.drawBud(wx0, wy0, wz0, bud, swellGrow, windPitch, windYaw, rollOffset, resolveTheme(bud));
   }
 
   function drawStemThorns(p0, p1, p2, p3, growT, thornTs, windPhase) {

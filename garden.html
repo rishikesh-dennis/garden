@@ -50,6 +50,311 @@
           font-size: 0.72rem;
         }
       }
+
+      /* Bouquet Presets Bottom Dock & Custom Florist Builder Drawer */
+      .bouquet-dock {
+        position: fixed;
+        z-index: 32;
+        left: 50%;
+        bottom: max(22px, env(safe-area-inset-bottom));
+        transform: translateX(-50%) translateY(8px);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 220ms ease, transform 220ms ease;
+        max-width: calc(100vw - 16px);
+      }
+      .bouquet-dock.is-visible {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+        pointer-events: auto;
+      }
+      .bouquet-switcher {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 4px;
+      }
+      .flower-tab--bouquet {
+        font-size: 0.71rem;
+        padding: 7px 11px;
+        min-height: 36px;
+        white-space: nowrap;
+      }
+      .flower-tab--bouquet[data-accent="gold"].is-active {
+        border-color: rgba(253, 224, 71, 0.56);
+        color: #fef08a;
+        background: rgba(250, 204, 21, 0.14);
+      }
+      .flower-tab--bouquet[data-accent="twilight"].is-active {
+        border-color: rgba(216, 180, 254, 0.58);
+        color: #f3e8ff;
+        background: rgba(168, 85, 247, 0.16);
+      }
+      .flower-tab--bouquet[data-accent="velvet"].is-active {
+        border-color: rgba(253, 164, 175, 0.58);
+        color: #ffe4e6;
+        background: rgba(244, 63, 94, 0.15);
+      }
+      .flower-tab--bouquet[data-accent="builder"].is-active,
+      .flower-tab--bouquet[data-accent="builder"].is-open {
+        border-color: rgba(249, 168, 212, 0.65);
+        color: #fff1f2;
+        background: rgba(244, 114, 182, 0.16);
+      }
+
+      .florist-drawer {
+        position: fixed;
+        z-index: 35;
+        right: max(22px, env(safe-area-inset-right));
+        bottom: 84px;
+        width: 358px;
+        max-height: min(68vh, 560px);
+        display: flex;
+        flex-direction: column;
+        background: rgba(10, 10, 14, 0.88);
+        backdrop-filter: blur(14px);
+        -webkit-backdrop-filter: blur(14px);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 16px;
+        box-shadow: 0 20px 52px rgba(0, 0, 0, 0.72);
+        color: #f8f4ec;
+        font-family: inherit;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(10px) scale(0.985);
+        transition: opacity 200ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .florist-drawer.is-open {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0) scale(1);
+      }
+      .florist-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 11px 13px 9px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      }
+      .florist-title-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .florist-title {
+        font-size: 0.76rem;
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        color: #fff1f2;
+      }
+      .florist-meta {
+        font-size: 0.64rem;
+        color: rgba(248, 244, 236, 0.62);
+      }
+      .florist-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .florist-mini-btn {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        background: rgba(255, 255, 255, 0.05);
+        color: rgba(248, 244, 236, 0.84);
+        border-radius: 999px;
+        padding: 4px 8px;
+        font-family: inherit;
+        font-size: 0.64rem;
+        line-height: 1.2;
+        cursor: pointer;
+        touch-action: manipulation;
+        transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+      }
+      .florist-mini-btn:hover {
+        border-color: rgba(253, 164, 175, 0.48);
+        background: rgba(255, 255, 255, 0.11);
+        color: #fff;
+      }
+      .florist-mini-btn--done {
+        border-color: rgba(253, 164, 175, 0.42);
+        color: #ffe4e6;
+      }
+      .florist-body {
+        padding: 10px 13px 13px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+      }
+      .florist-body::-webkit-scrollbar { width: 5px; }
+      .florist-body::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.14);
+        border-radius: 99px;
+      }
+      .florist-sec-label {
+        font-size: 0.64rem;
+        letter-spacing: 0.08em;
+        text-transform: lowercase;
+        color: rgba(248, 244, 236, 0.54);
+        margin-bottom: 5px;
+      }
+      .florist-group-label {
+        font-size: 0.63rem;
+        color: rgba(253, 164, 175, 0.78);
+        margin: 5px 0 4px;
+      }
+      .florist-grid {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .florist-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 4px 7px;
+        border-radius: 9px;
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        background: rgba(255, 255, 255, 0.025);
+        transition: border-color 140ms ease, background 140ms ease;
+      }
+      .florist-row.is-active {
+        border-color: rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.075);
+      }
+      .florist-toggle {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: rgba(248, 244, 236, 0.72);
+        font-family: inherit;
+        font-size: 0.69rem;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+        padding: 2px 0;
+        flex: 1;
+        text-align: left;
+        touch-action: manipulation;
+      }
+      .florist-row.is-active .florist-toggle {
+        color: #ffffff;
+      }
+      .florist-swatch {
+        display: inline-grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: rgba(0, 0, 0, 0.45);
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        font-size: 0.74rem;
+        font-weight: 700;
+        flex-shrink: 0;
+      }
+      .florist-stepper {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .florist-step-btn {
+        appearance: none;
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        background: rgba(255, 255, 255, 0.05);
+        color: #f8f4ec;
+        font-family: inherit;
+        font-size: 0.72rem;
+        line-height: 1;
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      .florist-step-btn:hover {
+        border-color: rgba(253, 164, 175, 0.55);
+        background: rgba(255, 255, 255, 0.14);
+      }
+      .florist-count {
+        min-width: 15px;
+        text-align: center;
+        font-size: 0.68rem;
+        color: rgba(248, 244, 236, 0.42);
+      }
+      .florist-row.is-active .florist-count {
+        color: #ffe4e6;
+        font-weight: 600;
+      }
+      .florist-pill-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .florist-chip {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.04);
+        color: rgba(248, 244, 236, 0.76);
+        border-radius: 999px;
+        padding: 5px 9px;
+        font-family: inherit;
+        font-size: 0.65rem;
+        line-height: 1.2;
+        cursor: pointer;
+        touch-action: manipulation;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .florist-chip.is-active {
+        border-color: rgba(253, 164, 175, 0.64);
+        background: rgba(244, 114, 182, 0.16);
+        color: #fff1f2;
+      }
+      .florist-chip-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+      }
+
+      @media (max-width: 860px) {
+        .florist-drawer {
+          left: 50%;
+          right: auto;
+          bottom: calc(max(16px, env(safe-area-inset-bottom)) + 98px);
+          width: min(366px, calc(100vw - 16px));
+          max-height: min(46vh, 350px);
+          transform: translateX(-50%) translateY(10px) scale(0.985);
+        }
+        .florist-drawer.is-open {
+          transform: translateX(-50%) translateY(0) scale(1);
+        }
+      }
+      @media (max-width: 680px) {
+        .bouquet-dock {
+          bottom: max(14px, env(safe-area-inset-bottom));
+        }
+        .bouquet-switcher {
+          width: min(374px, calc(100vw - 12px));
+          flex-wrap: wrap;
+          border-radius: 16px;
+          gap: 4px;
+          padding: 5px;
+        }
+        .flower-tab--bouquet {
+          font-size: 0.65rem;
+          padding: 6px 9px;
+          min-height: 36px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -64,6 +369,10 @@
     <div id="color-switcher-dock" class="color-switcher-dock" aria-hidden="true">
       <nav id="carnation-color-switcher" class="flower-switcher flower-switcher--color" aria-label="Flower color selector"></nav>
     </div>
+    <div id="bouquet-dock" class="bouquet-dock" aria-hidden="true">
+      <nav id="bouquet-preset-switcher" class="flower-switcher bouquet-switcher" aria-label="Bouquet preset selector"></nav>
+    </div>
+    <aside id="bouquet-builder-drawer" class="florist-drawer" aria-hidden="true" aria-label="Custom bouquet builder"></aside>
     <aside id="flower-passkey-slip" class="flower-passkey-slip" hidden>
       <p class="flower-passkey-message" role="status"></p>
       <button type="button" class="flower-passkey-copy" aria-live="polite">[ copy ]</button>

@@ -7,6 +7,11 @@ import {
   isCarnationMode,
   ROSE_VARIANTS,
   isRoseMode,
+  isBouquetMode,
+  BOUQUET_CATALOG,
+  BOUQUET_PRESETS,
+  BABYS_BREATH_STYLES,
+  WRAP_STYLES,
 } from "./flora.js";
 
 // Add a clue under its exact variant ID, then add the matching destination to
@@ -38,6 +43,9 @@ const switcherEl = document.getElementById("flower-switcher");
 const subtitleEl = document.getElementById("flower-subtitle");
 const colorDockEl = document.getElementById("color-switcher-dock");
 const colorSwitcherEl = document.getElementById("carnation-color-switcher");
+const bouquetDockEl = document.getElementById("bouquet-dock");
+const bouquetSwitcherEl = document.getElementById("bouquet-preset-switcher");
+const builderDrawerEl = document.getElementById("bouquet-builder-drawer");
 const clueOverlay = document.getElementById("flower-clue-overlay");
 const clueSlip = document.getElementById("flower-passkey-slip");
 const clueMessage = clueSlip.querySelector(".flower-passkey-message");
@@ -623,7 +631,9 @@ if (canvas) {
       ? Number(event.code.slice(-1))
       : 0;
 
-    if (event.code === "KeyR" && !event.metaKey && !event.ctrlKey) {
+    if (event.code === "Escape" && builderDrawerOpen) {
+      closeBuilderDrawer();
+    } else if (event.code === "KeyR" && !event.metaKey && !event.ctrlKey) {
       replayGrowth();
     } else if ((event.key === "0" || event.code === "Digit0" || event.code === "Numpad0") && noMod) {
       interaction.orbitResetRequested = true;
@@ -649,6 +659,14 @@ const switcherButtons = [];
 const lilyColorButtons = [];
 const carnationColorButtons = [];
 const roseColorButtons = [];
+const bouquetPresetButtons = [];
+let bouquetBuilderBtn = null;
+let builderDrawerOpen = false;
+let builderSummaryEl = null;
+const builderRowEls = new Map();
+const builderCountEls = new Map();
+const builderBabysBtns = new Map();
+const builderWrapBtns = new Map();
 let lastLilyVariant = LILY_VARIANTS[0].id;
 let lastCarnationVariant = CARNATION_VARIANTS[0].id;
 let lastRoseVariant = ROSE_VARIANTS[0].id;
@@ -656,6 +674,88 @@ let subtitleTimer = 0;
 let subtitleFadeTimer = 0;
 let switchTimer = 0;
 let pendingModeId = null;
+
+function setBuilderDrawerOpen(open) {
+  builderDrawerOpen = !!open;
+  if (builderDrawerEl) {
+    builderDrawerEl.classList.toggle("is-open", builderDrawerOpen);
+    builderDrawerEl.setAttribute("aria-hidden", builderDrawerOpen ? "false" : "true");
+  }
+  if (bouquetBuilderBtn) {
+    bouquetBuilderBtn.classList.toggle("is-open", builderDrawerOpen);
+    bouquetBuilderBtn.setAttribute("aria-expanded", builderDrawerOpen ? "true" : "false");
+    bouquetBuilderBtn.textContent = builderDrawerOpen ? "[ ✿ build yours ▴ ]" : "[ ✿ build yours ▾ ]";
+  }
+}
+
+function closeBuilderDrawer() {
+  if (builderDrawerOpen) {
+    setBuilderDrawerOpen(false);
+  }
+}
+
+function syncBouquetUI({ updateSub = true } = {}) {
+  const bCtrl = flora.getBouquetController ? flora.getBouquetController() : null;
+  if (!bCtrl || !bCtrl.getBouquetState) return;
+  const bState = bCtrl.getBouquetState();
+
+  for (let i = 0; i < bouquetPresetButtons.length; i++) {
+    const btn = bouquetPresetButtons[i];
+    const isActive = btn.dataset.preset === bState.activePresetId;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", isActive ? "true" : "false");
+  }
+  if (bouquetBuilderBtn) {
+    const isCustom = bState.activePresetId === "custom";
+    bouquetBuilderBtn.classList.toggle("is-active", isCustom);
+    bouquetBuilderBtn.setAttribute("aria-pressed", isCustom ? "true" : "false");
+  }
+
+  const weights = bState.customRecipe.weights || {};
+  let totalW = 0;
+  for (const item of BOUQUET_CATALOG) {
+    const w = Number(weights[item.id]) || 0;
+    totalW += w;
+    const row = builderRowEls.get(item.id);
+    const cnt = builderCountEls.get(item.id);
+    if (row) row.classList.toggle("is-active", w > 0);
+    if (cnt) cnt.textContent = String(w);
+  }
+  for (const [id, btn] of builderBabysBtns.entries()) {
+    const active = bState.customRecipe.babysBreath === id;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+  for (const [id, btn] of builderWrapBtns.entries()) {
+    const active = bState.customRecipe.wrap === id;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+  }
+  if (builderSummaryEl) {
+    builderSummaryEl.textContent =
+      totalW > 0
+        ? `${bState.activeBloomCount} blooms · auto-balanced`
+        : "0 flowers selected — pick any bloom";
+  }
+  if (updateSub && isBouquetMode(flora.getMode())) {
+    showSubtitle(bState.subtitle || "", 0);
+  }
+}
+
+function selectBouquetPreset(presetId) {
+  const bCtrl = flora.getBouquetController ? flora.getBouquetController() : null;
+  if (!bCtrl) return;
+  closeBuilderDrawer();
+  const prevId = bCtrl.getBouquetState().activePresetId;
+  bCtrl.applyPreset(presetId);
+  syncBouquetUI({ updateSub: true });
+  if (prevId !== presetId && canvas && frozenTime === null) {
+    canvas.classList.add("is-switching");
+    window.setTimeout(() => {
+      canvas.classList.remove("is-switching");
+    }, 125);
+  }
+}
 
 function findModeSpec(modeId) {
   return (
@@ -711,7 +811,12 @@ function syncSwitcherUI(activeId, { immediate = false } = {}) {
   const inLilies = isLilyMode(activeId);
   const inCarnations = isCarnationMode(activeId);
   const inRoses = isRoseMode(activeId);
+  const inBouquet = isBouquetMode(activeId);
   const showColorBar = inLilies || inCarnations || inRoses;
+
+  if (!inBouquet) {
+    closeBuilderDrawer();
+  }
 
   if (inLilies) {
     lastLilyVariant = activeId;
@@ -765,7 +870,16 @@ function syncSwitcherUI(activeId, { immediate = false } = {}) {
     colorDockEl.setAttribute("aria-hidden", showColorBar ? "false" : "true");
   }
 
-  const activeSpec = findModeSpec(activeId);
+  if (bouquetDockEl) {
+    bouquetDockEl.classList.toggle("is-visible", inBouquet);
+    bouquetDockEl.setAttribute("aria-hidden", inBouquet ? "false" : "true");
+  }
+  if (inBouquet) {
+    syncBouquetUI({ updateSub: false });
+  }
+
+  const dynMeta = flora.getActiveMetadata && flora.getMode && flora.getMode() === activeId ? flora.getActiveMetadata() : null;
+  const activeSpec = dynMeta || findModeSpec(activeId);
   if (activeSpec) {
     if (activeSpec.title) {
       document.title = activeSpec.title;
@@ -844,7 +958,7 @@ if (switcherEl) {
     "dblclick",
     "wheel",
   ];
-  const guardEls = [dockEl, switcherEl, colorDockEl, colorSwitcherEl, clueSlip].filter(Boolean);
+  const guardEls = [dockEl, switcherEl, colorDockEl, colorSwitcherEl, bouquetDockEl, bouquetSwitcherEl, builderDrawerEl, clueSlip].filter(Boolean);
   for (let g = 0; g < guardEls.length; g++) {
     for (let i = 0; i < stopEvents.length; i++) {
       guardEls[g].addEventListener(stopEvents[i], stopLeak);
@@ -917,6 +1031,239 @@ if (switcherEl) {
     addVariantButtons(CARNATION_VARIANTS, carnationColorButtons);
     addVariantButtons(ROSE_VARIANTS, roseColorButtons);
   }
+
+  if (bouquetSwitcherEl) {
+    for (let i = 0; i < BOUQUET_PRESETS.length; i++) {
+      const preset = BOUQUET_PRESETS[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "flower-tab flower-tab--bouquet";
+      btn.dataset.preset = preset.id;
+      btn.dataset.accent = preset.id === "velvet-blush" ? "velvet" : preset.id === "sunlit-gold" ? "gold" : "twilight";
+      btn.textContent = preset.buttonLabel;
+      btn.setAttribute("aria-pressed", "false");
+      wirePillButton(btn, () => selectBouquetPreset(preset.id));
+      bouquetSwitcherEl.appendChild(btn);
+      bouquetPresetButtons.push(btn);
+    }
+
+    bouquetBuilderBtn = document.createElement("button");
+    bouquetBuilderBtn.type = "button";
+    bouquetBuilderBtn.className = "flower-tab flower-tab--bouquet";
+    bouquetBuilderBtn.dataset.preset = "custom";
+    bouquetBuilderBtn.dataset.accent = "builder";
+    bouquetBuilderBtn.textContent = "[ ✿ build yours ▾ ]";
+    bouquetBuilderBtn.setAttribute("aria-pressed", "false");
+    bouquetBuilderBtn.setAttribute("aria-expanded", "false");
+    wirePillButton(bouquetBuilderBtn, () => {
+      const nextOpen = !builderDrawerOpen;
+      if (nextOpen) {
+        const bCtrl = flora.getBouquetController ? flora.getBouquetController() : null;
+        if (bCtrl && bCtrl.enterCustomMode) bCtrl.enterCustomMode();
+        syncBouquetUI({ updateSub: true });
+      }
+      setBuilderDrawerOpen(nextOpen);
+    });
+    bouquetSwitcherEl.appendChild(bouquetBuilderBtn);
+  }
+
+  if (builderDrawerEl) {
+    const head = document.createElement("div");
+    head.className = "florist-head";
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "florist-title-wrap";
+    const titleEl = document.createElement("span");
+    titleEl.className = "florist-title";
+    titleEl.textContent = "✿ build your bouquet";
+    builderSummaryEl = document.createElement("span");
+    builderSummaryEl.className = "florist-meta";
+    builderSummaryEl.textContent = "36 blooms · auto-balanced";
+    titleWrap.appendChild(titleEl);
+    titleWrap.appendChild(builderSummaryEl);
+
+    const actions = document.createElement("div");
+    actions.className = "florist-actions";
+    const makeActionBtn = (label, extraClass, onClick) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = extraClass ? `florist-mini-btn ${extraClass}` : "florist-mini-btn";
+      b.textContent = label;
+      wirePillButton(b, onClick);
+      return b;
+    };
+    actions.appendChild(makeActionBtn("clear all", "", () => {
+      const bCtrl = flora.getBouquetController();
+      bCtrl.clearCustom();
+      syncBouquetUI({ updateSub: true });
+    }));
+    actions.appendChild(makeActionBtn("surprise mix", "", () => {
+      const bCtrl = flora.getBouquetController();
+      bCtrl.surpriseCustom();
+      syncBouquetUI({ updateSub: true });
+    }));
+    actions.appendChild(makeActionBtn("done", "florist-mini-btn--done", () => closeBuilderDrawer()));
+    head.appendChild(titleWrap);
+    head.appendChild(actions);
+    builderDrawerEl.appendChild(head);
+
+    const body = document.createElement("div");
+    body.className = "florist-body";
+
+    const flowersSec = document.createElement("div");
+    const flowersSecLbl = document.createElement("div");
+    flowersSecLbl.className = "florist-sec-label";
+    flowersSecLbl.textContent = "flowers & proportions";
+    flowersSec.appendChild(flowersSecLbl);
+
+    const groups = [
+      { key: "lily", label: "lilies" },
+      { key: "carnation", label: "carnations" },
+      { key: "rose", label: "roses" },
+    ];
+    for (const grp of groups) {
+      const gLbl = document.createElement("div");
+      gLbl.className = "florist-group-label";
+      gLbl.textContent = grp.label;
+      flowersSec.appendChild(gLbl);
+
+      const grid = document.createElement("div");
+      grid.className = "florist-grid";
+      const items = BOUQUET_CATALOG.filter((it) => it.species === grp.key);
+      for (const item of items) {
+        const row = document.createElement("div");
+        row.className = "florist-row";
+        row.dataset.item = item.id;
+
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "florist-toggle";
+        const swatch = document.createElement("span");
+        swatch.className = "florist-swatch";
+        swatch.style.color = item.swatch;
+        swatch.style.textShadow = `0 0 8px ${item.accent}`;
+        swatch.textContent = item.glyph;
+        const lbl = document.createElement("span");
+        lbl.textContent = item.label;
+        toggleBtn.appendChild(swatch);
+        toggleBtn.appendChild(lbl);
+        wirePillButton(toggleBtn, () => {
+          const bCtrl = flora.getBouquetController();
+          const curW = Number(bCtrl.getBouquetState().customRecipe.weights[item.id]) || 0;
+          bCtrl.setCustomWeight(item.id, curW > 0 ? 0 : 2);
+          syncBouquetUI({ updateSub: true });
+        });
+
+        const stepper = document.createElement("div");
+        stepper.className = "florist-stepper";
+        const minusBtn = document.createElement("button");
+        minusBtn.type = "button";
+        minusBtn.className = "florist-step-btn";
+        minusBtn.textContent = "-";
+        minusBtn.setAttribute("aria-label", `Decrease ${item.label}`);
+        wirePillButton(minusBtn, () => {
+          const bCtrl = flora.getBouquetController();
+          const curW = Number(bCtrl.getBouquetState().customRecipe.weights[item.id]) || 0;
+          bCtrl.setCustomWeight(item.id, Math.max(0, curW - 1));
+          syncBouquetUI({ updateSub: true });
+        });
+        const countEl = document.createElement("span");
+        countEl.className = "florist-count";
+        countEl.textContent = "0";
+        const plusBtn = document.createElement("button");
+        plusBtn.type = "button";
+        plusBtn.className = "florist-step-btn";
+        plusBtn.textContent = "+";
+        plusBtn.setAttribute("aria-label", `Increase ${item.label}`);
+        wirePillButton(plusBtn, () => {
+          const bCtrl = flora.getBouquetController();
+          const curW = Number(bCtrl.getBouquetState().customRecipe.weights[item.id]) || 0;
+          bCtrl.setCustomWeight(item.id, Math.min(8, curW + 1));
+          syncBouquetUI({ updateSub: true });
+        });
+        stepper.appendChild(minusBtn);
+        stepper.appendChild(countEl);
+        stepper.appendChild(plusBtn);
+
+        row.appendChild(toggleBtn);
+        row.appendChild(stepper);
+        grid.appendChild(row);
+        builderRowEls.set(item.id, row);
+        builderCountEls.set(item.id, countEl);
+      }
+      flowersSec.appendChild(grid);
+    }
+    body.appendChild(flowersSec);
+
+    const bbSec = document.createElement("div");
+    const bbLbl = document.createElement("div");
+    bbLbl.className = "florist-sec-label";
+    bbLbl.textContent = "baby's breath (gypsophila)";
+    const bbRow = document.createElement("div");
+    bbRow.className = "florist-pill-row";
+    for (const bb of BABYS_BREATH_STYLES) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "florist-chip";
+      if (bb.colors.length > 0) {
+        const dot = document.createElement("span");
+        dot.className = "florist-chip-dot";
+        dot.style.background = bb.colors[1] || bb.colors[0];
+        chip.appendChild(dot);
+      }
+      const txt = document.createElement("span");
+      txt.textContent = bb.label;
+      chip.appendChild(txt);
+      wirePillButton(chip, () => {
+        const bCtrl = flora.getBouquetController();
+        bCtrl.setCustomBabysBreath(bb.id);
+        syncBouquetUI({ updateSub: true });
+      });
+      bbRow.appendChild(chip);
+      builderBabysBtns.set(bb.id, chip);
+    }
+    bbSec.appendChild(bbLbl);
+    bbSec.appendChild(bbRow);
+    body.appendChild(bbSec);
+
+    const wrapSec = document.createElement("div");
+    const wrapLbl = document.createElement("div");
+    wrapLbl.className = "florist-sec-label";
+    wrapLbl.textContent = "wrap paper & ribbon";
+    const wrapRow = document.createElement("div");
+    wrapRow.className = "florist-pill-row";
+    for (const w of WRAP_STYLES) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "florist-chip";
+      const dot = document.createElement("span");
+      dot.className = "florist-chip-dot";
+      dot.style.background = `rgb(${w.ribbonMid[0]}, ${w.ribbonMid[1]}, ${w.ribbonMid[2]})`;
+      chip.appendChild(dot);
+      const txt = document.createElement("span");
+      txt.textContent = w.label;
+      chip.appendChild(txt);
+      wirePillButton(chip, () => {
+        const bCtrl = flora.getBouquetController();
+        bCtrl.setCustomWrap(w.id);
+        syncBouquetUI({ updateSub: true });
+      });
+      wrapRow.appendChild(chip);
+      builderWrapBtns.set(w.id, chip);
+    }
+    wrapSec.appendChild(wrapLbl);
+    wrapSec.appendChild(wrapRow);
+    body.appendChild(wrapSec);
+
+    builderDrawerEl.appendChild(body);
+  }
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!builderDrawerOpen) return;
+    const t = event.target;
+    if (builderDrawerEl && builderDrawerEl.contains(t)) return;
+    if (bouquetDockEl && bouquetDockEl.contains(t)) return;
+    closeBuilderDrawer();
+  });
 
   const allValidModes = [...FLOWER_MODES, ...LILY_VARIANTS, ...CARNATION_VARIANTS, ...ROSE_VARIANTS];
   const initialMode =

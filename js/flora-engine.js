@@ -40,6 +40,12 @@ export const KIND_ROSE_WHITE_EDGE = 22;
 export const KIND_LILY_WHITE_PETAL = 23;
 export const KIND_LILY_PINK_PETAL = 24;
 export const KIND_LILY_GOLD_PETAL = 25;
+export const KIND_WRAP = 26;
+export const KIND_RIBBON = 27;
+export const KIND_CARN_GOLD_PETAL = 28;
+export const KIND_CARN_GOLD_EDGE = 29;
+export const KIND_LILAC_PETAL = 30;
+export const KIND_LILAC_EDGE = 31;
 
 // Endian-safe Uint32 packed #050507 background pixel
 const BG_U32 = (() => {
@@ -305,6 +311,14 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
   let glyphPadX = 4;
   let glyphPadY = 5;
 
+  const BB_SPRITE_CHARS = ["*", "·", "˚", "✦", "✿", "+"];
+  const BB_CHAR_MAP = { "*": 0, "·": 1, "˚": 2, "✦": 3, "✿": 4, "+": 5 };
+  const bbSpriteDX = new Array(BB_SPRITE_CHARS.length);
+  const bbSpriteDY = new Array(BB_SPRITE_CHARS.length);
+  const bbSpriteAlpha = new Array(BB_SPRITE_CHARS.length);
+  let bbPadX = 6;
+  let bbPadY = 7;
+
   const frameCanvas = document.createElement("canvas");
   const frameCtx = frameCanvas.getContext("2d");
   let frameImageData = null;
@@ -409,6 +423,53 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
       glyphDY[gi] = dys;
       glyphAlpha[gi] = als;
     }
+
+    // Pre-bake 2x supersampled Baby's Breath floret sprites (zero per-frame fillText overhead)
+    const fW = gW + 6;
+    const fH = gH + 6;
+    bbPadX = (fW >> 1) + 1;
+    bbPadY = (fH >> 1) + 1;
+    spriteCanvas.width = fW;
+    spriteCanvas.height = fH;
+    const fHalfX = fW * 0.5;
+    const fHalfY = fH * 0.5;
+    const fCx0 = Math.floor(fHalfX);
+    const fCy0 = Math.floor(fHalfY);
+    const flFontSize = (ch * GLYPH_SCALE * 1.48).toFixed(2);
+    spriteCtx.font = `600 ${flFontSize}px ${FONT_FAMILY}`;
+    spriteCtx.textAlign = "center";
+    spriteCtx.textBaseline = "middle";
+    spriteCtx.fillStyle = "#ffffff";
+
+    for (let bi = 0; bi < BB_SPRITE_CHARS.length; bi++) {
+      spriteCtx.clearRect(0, 0, fW, fH);
+      spriteCtx.fillText(BB_SPRITE_CHARS[bi], fHalfX, fHalfY);
+      const data = spriteCtx.getImageData(0, 0, fW, fH).data;
+      let maxA = 0, count = 0;
+      for (let i = 3; i < data.length; i += 4) {
+        if (data[i] > maxA) maxA = data[i];
+        if (data[i] > 10) count++;
+      }
+      const boost = maxA > 0 && maxA < 235 ? 245 / Math.max(maxA, 120) : 1.0;
+      const dxs = new Int8Array(count);
+      const dys = new Int8Array(count);
+      const als = new Uint8Array(count);
+      let k = 0;
+      for (let y = 0; y < fH; y++) {
+        for (let x = 0; x < fW; x++) {
+          const a = data[(y * fW + x) * 4 + 3];
+          if (a > 10) {
+            dxs[k] = x - fCx0;
+            dys[k] = y - fCy0;
+            als[k] = Math.min(255, Math.round(a * boost));
+            k++;
+          }
+        }
+      }
+      bbSpriteDX[bi] = dxs;
+      bbSpriteDY[bi] = dys;
+      bbSpriteAlpha[bi] = als;
+    }
   }
 
   const dustMotes = Array.from({ length: 12 }, (_, i) => ({
@@ -455,7 +516,28 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     "#f87171", "#ef4444", "#fca5a5", // Crimson red carnation dust (6..8)
     "#f8fafc", "#e2e8f0", "#ffffff", // Ivory white carnation dust (9..11)
     "#fda4af", "#f87171", "#f8fafc", // Mixed carnation bouquet dust (12..14)
+    "#f43f5e", "#fbcfe8", "#f8fafc", // Velvet & blush bouquet / blush Baby's Breath (15..17)
+    "#fde047", "#fef08a", "#ffffff", // Sunlit gold & ivory bouquet / champagne Baby's Breath (18..20)
+    "#d8b4fe", "#fbcfe8", "#bae6fd", // Twilight pastel / lilac Baby's Breath (21..23)
+    "#fbcfe8", "#fde68a", "#bae6fd", // Rainbow pastel Baby's Breath (24..26)
   ];
+
+  // Zero-GC depth-tested starry Baby's Breath floret pool
+  const MAX_FLORETS = 460;
+  const floretWX = new Float32Array(MAX_FLORETS);
+  const floretWY = new Float32Array(MAX_FLORETS);
+  const floretWZ = new Float32Array(MAX_FLORETS);
+  const floretColor = new Array(MAX_FLORETS);
+  const floretR = new Uint8Array(MAX_FLORETS);
+  const floretG = new Uint8Array(MAX_FLORETS);
+  const floretB = new Uint8Array(MAX_FLORETS);
+  const floretAlpha = new Float32Array(MAX_FLORETS);
+  const floretSize = new Uint8Array(MAX_FLORETS);
+  const floretGlyph = new Array(MAX_FLORETS);
+  const floretSX = new Float32Array(MAX_FLORETS);
+  const floretSY = new Float32Array(MAX_FLORETS);
+  const floretVis = new Uint8Array(MAX_FLORETS);
+  let floretCount = 0;
 
   function spawnPollenBurst(bx, by, bz, ptrVx, ptrVy, bloomScale, count, paletteOffset = 0) {
     const pushVx = clamp((ptrVx || 0) * 0.00024, -0.22, 0.22);
@@ -1115,11 +1197,25 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
         const isRoseRed = kd === KIND_ROSE_RED_PETAL || kd === KIND_ROSE_RED_EDGE;
         const isRoseWhite = kd === KIND_ROSE_WHITE_PETAL || kd === KIND_ROSE_WHITE_EDGE;
         const isRose = isRosePink || isRoseRed || isRoseWhite;
-        const isLilyVar =
+    const isLilyVar =
           kd === KIND_LILY_WHITE_PETAL ||
           kd === KIND_LILY_PINK_PETAL ||
           kd === KIND_LILY_GOLD_PETAL;
-        if (kd !== KIND_PETAL && kd !== KIND_MIDRIB && kd !== KIND_BUD && !isCarn && !isRose && !isLilyVar && kd !== KIND_CALYX) {
+        const isCarnGold = kd === KIND_CARN_GOLD_PETAL || kd === KIND_CARN_GOLD_EDGE;
+        const isLilac = kd === KIND_LILAC_PETAL || kd === KIND_LILAC_EDGE;
+        if (
+          kd !== KIND_PETAL &&
+          kd !== KIND_MIDRIB &&
+          kd !== KIND_BUD &&
+          !isCarn &&
+          !isRose &&
+          !isLilyVar &&
+          !isCarnGold &&
+          !isLilac &&
+          kd !== KIND_WRAP &&
+          kd !== KIND_RIBBON &&
+          kd !== KIND_CALYX
+        ) {
           continue;
         }
 
@@ -1188,11 +1284,24 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
               rBuf[idx] = Math.max(108, (rBuf[idx] * 0.56) | 0);
               gBuf[idx] = Math.max(26, (gBuf[idx] * 0.36) | 0);
               bBuf[idx] = Math.max(62, (bBuf[idx] * 0.50) | 0);
-            } else if (kd === KIND_LILY_GOLD_PETAL) {
+            } else if (isLilac) {
+              // Cool lavender-plum crease shadow so pastel lilac folds pop distinctly
+              rBuf[idx] = Math.max(114, (rBuf[idx] * 0.68) | 0);
+              gBuf[idx] = Math.max(82, (gBuf[idx] * 0.56) | 0);
+              bBuf[idx] = Math.max(158, (bBuf[idx] * 0.78) | 0);
+            } else if (isCarnGold || kd === KIND_LILY_GOLD_PETAL) {
               // Warm honey-amber pocket shadow (never muddy olive)
               rBuf[idx] = Math.max(134, (rBuf[idx] * 0.64) | 0);
               gBuf[idx] = Math.max(70, (gBuf[idx] * 0.46) | 0);
               bBuf[idx] = Math.max(10, (bBuf[idx] * 0.34) | 0);
+            } else if (kd === KIND_WRAP) {
+              rBuf[idx] = (rBuf[idx] * 0.68) | 0;
+              gBuf[idx] = (gBuf[idx] * 0.66) | 0;
+              bBuf[idx] = (bBuf[idx] * 0.64) | 0;
+            } else if (kd === KIND_RIBBON) {
+              rBuf[idx] = (rBuf[idx] * 0.58) | 0;
+              gBuf[idx] = (gBuf[idx] * 0.52) | 0;
+              bBuf[idx] = (bBuf[idx] * 0.56) | 0;
             } else {
               rBuf[idx] = (rBuf[idx] * 0.46) | 0;
               gBuf[idx] = (gBuf[idx] * 0.42) | 0;
@@ -1211,7 +1320,11 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
               rBuf[idx] = (rBuf[idx] * 0.86) | 0;
               gBuf[idx] = (gBuf[idx] * 0.89) | 0;
               bBuf[idx] = (bBuf[idx] * 0.94) | 0;
-            } else if (kd === KIND_LILY_GOLD_PETAL) {
+            } else if (isLilac) {
+              rBuf[idx] = (rBuf[idx] * 0.78) | 0;
+              gBuf[idx] = (gBuf[idx] * 0.70) | 0;
+              bBuf[idx] = (bBuf[idx] * 0.86) | 0;
+            } else if (isCarnGold || kd === KIND_LILY_GOLD_PETAL) {
               rBuf[idx] = (rBuf[idx] * 0.84) | 0;
               gBuf[idx] = (gBuf[idx] * 0.68) | 0;
               bBuf[idx] = (bBuf[idx] * 0.50) | 0;
@@ -1466,6 +1579,7 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     dirtyMaxY = 0;
     cachedBloomAnchors.length = 0;
     dewdropWorldPts.length = 0;
+    floretCount = 0;
     return true;
   }
 
@@ -1475,6 +1589,57 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
 
   function pushDewdrop(pt) {
     dewdropWorldPts.push(pt);
+  }
+
+  function drawBranchlet3D(ax, ay, az, bx, by, bz, r0, g0, b0, r1, g1, b1, grow = 1.0, zBias = 0.008) {
+    if (grow <= 0.02 || !bufW || !bufH) return;
+    projectToBufferInto(ax, ay, az, nTmp);
+    const x0 = nTmp[0], y0 = nTmp[1], z0 = nTmp[2] + zBias;
+    projectToBufferInto(bx, by, bz, nTmp);
+    const x1 = nTmp[0], y1 = nTmp[1], z1 = nTmp[2] + zBias;
+
+    const dxPx = (x1 - x0) * cellW;
+    const dyPx = (y1 - y0) * cellH;
+    const ang = Math.atan2(dyPx, dxPx);
+    const totalLen = Math.hypot(x1 - x0, y1 - y0);
+    const steps = Math.max(1, Math.ceil(totalLen * 1.15 * grow));
+
+    for (let s = 0; s <= steps; s++) {
+      const t = (s / Math.max(steps, 1)) * grow;
+      const px = (x0 + (x1 - x0) * t) | 0;
+      const py = (y0 + (y1 - y0) * t) | 0;
+      if (px < 1 || px >= bufW - 1 || py < 1 || py >= bufH - 1) continue;
+      const pz = z0 + (z1 - z0) * t;
+      const idx = py * bufW + px;
+      if (pz > zBuf[idx]) {
+        zBuf[idx] = pz;
+        rBuf[idx] = (r0 + (r1 - r0) * t) | 0;
+        gBuf[idx] = (g0 + (g1 - g0) * t) | 0;
+        bBuf[idx] = (b0 + (b1 - b0) * t) | 0;
+        aBuf[idx] = 255;
+        kindBuf[idx] = KIND_STEM;
+        dirBuf[idx] = ang;
+        if (px < dirtyMinX) dirtyMinX = px;
+        if (px > dirtyMaxX) dirtyMaxX = px;
+        if (py < dirtyMinY) dirtyMinY = py;
+        if (py > dirtyMaxY) dirtyMaxY = py;
+      }
+    }
+  }
+
+  function pushDepthFloret(wx, wy, wz, glyph, colorStr, r, g, b, alpha = 0.92, big = false) {
+    if (floretCount >= MAX_FLORETS) return;
+    const i = floretCount++;
+    floretWX[i] = wx;
+    floretWY[i] = wy;
+    floretWZ[i] = wz;
+    floretGlyph[i] = glyph;
+    floretColor[i] = colorStr;
+    floretR[i] = r;
+    floretG[i] = g;
+    floretB[i] = b;
+    floretAlpha[i] = alpha;
+    floretSize[i] = big ? 1 : 0;
   }
 
   function finishRender(ctx, time, rootGrow) {
@@ -1488,6 +1653,8 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     const bw = brightCanvas.width;
     const bh = brightCanvas.height;
     const brightData = brightImageData.data;
+    const stepX = cellW * GLYPH_SCALE;
+    const stepY = cellH * GLYPH_SCALE;
     brightU32.fill(0);
     brightCtx.clearRect(0, 0, bw, bh);
 
@@ -1527,16 +1694,50 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
           const edgeX = gx === gx0 || gx === gx1 ? 0.35 : 1.0;
           const k00 = kindBuf[i00];
           const whiteScale =
-            k00 === KIND_CARN_WHITE_PETAL
-              ? 0.76
-              : k00 === KIND_ROSE_WHITE_PETAL || k00 === KIND_LILY_WHITE_PETAL
-                ? 0.85
-                : 1.0;
+            k00 === KIND_WRAP
+              ? 0.36
+              : k00 === KIND_CARN_WHITE_PETAL
+                ? 0.76
+                : k00 === KIND_ROSE_WHITE_PETAL || k00 === KIND_LILY_WHITE_PETAL
+                  ? 0.85
+                  : k00 === KIND_RIBBON
+                    ? 0.78
+                    : 1.0;
           const weight = clamp(lum * 0.90 + chroma * 0.42, 0, 1) * edgeY * edgeX * whiteScale;
           brightData[bp] = (r * weight) | 0;
           brightData[bp + 1] = (g * weight) | 0;
           brightData[bp + 2] = (b * weight) | 0;
           brightData[bp + 3] = (cnt * 56 * edgeY * edgeX) | 0;
+        }
+      }
+    }
+
+    if (floretCount > 0) {
+      for (let i = 0; i < floretCount; i++) {
+        projectToBufferInto(floretWX[i], floretWY[i], floretWZ[i], nTmp);
+        const bc = nTmp[0] | 0;
+        const br = nTmp[1] | 0;
+        if (bc < 1 || bc >= bufW - 1 || br < 1 || br >= bufH - 1) {
+          floretVis[i] = 0;
+          continue;
+        }
+        const cIdx = br * bufW + bc;
+        if (aBuf[cIdx] > 32 && zBuf[cIdx] > nTmp[2] + 0.016) {
+          floretVis[i] = 0;
+          continue;
+        }
+        floretVis[i] = 1;
+        floretSX[i] = nTmp[0] * stepX;
+        floretSY[i] = nTmp[1] * stepY;
+        const gx = (bc / 3) | 0;
+        const gy = (br / 3) | 0;
+        if (gx >= gx0 && gx <= gx1 && gy >= gy0 && gy <= gy1) {
+          const bp = (gy * bw + gx) * 4;
+          const bAdd = 155 * floretAlpha[i];
+          brightData[bp] = Math.min(255, Math.max(brightData[bp], (floretR[i] * 0.75) | 0));
+          brightData[bp + 1] = Math.min(255, Math.max(brightData[bp + 1], (floretG[i] * 0.75) | 0));
+          brightData[bp + 2] = Math.min(255, Math.max(brightData[bp + 2], (floretB[i] * 0.75) | 0));
+          brightData[bp + 3] = Math.min(255, Math.max(brightData[bp + 3], bAdd | 0));
         }
       }
     }
@@ -1579,8 +1780,6 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     const maxCX = frameW - 1 - glyphPadX;
     const minCY = glyphPadY;
     const maxCY = frameH - 1 - glyphPadY;
-    const stepX = cellW * GLYPH_SCALE;
-    const stepY = cellH * GLYPH_SCALE;
 
     for (let row = minRow; row <= maxRow; row++) {
       const cyRaw = ((row + 0.5) * stepY + 0.5) | 0;
@@ -1638,9 +1837,21 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
 
           if ((kd === KIND_BUD || kd === KIND_CALYX) && isSilhouette) {
             gi = aL === 0 ? CH_LPAR : aR === 0 ? CH_RPAR : CH_TILDE;
-          } else if (kd === KIND_CARN_EDGE || kd === KIND_CARN_RED_EDGE || kd === KIND_CARN_WHITE_EDGE) {
+          } else if (
+            kd === KIND_CARN_EDGE ||
+            kd === KIND_CARN_RED_EDGE ||
+            kd === KIND_CARN_WHITE_EDGE ||
+            kd === KIND_CARN_GOLD_EDGE ||
+            kd === KIND_LILAC_EDGE
+          ) {
             const hashE = (row * 7 + col * 13) % 4;
             gi = isSilhouette ? (hashE === 0 ? CH_TILDE : hashE === 1 ? CH_STAR : hashE === 2 ? CH_SLASH : CH_BSLASH) : (hashE % 2 === 0 ? CH_STAR : CH_TILDE);
+          } else if (kd === KIND_WRAP && isSilhouette) {
+            const deg = ((dirBuf[idx] * 180) / Math.PI + 180) % 180;
+            if (deg < 28 || deg > 152) gi = CH_TILDE;
+            else if (deg < 68) gi = CH_SLASH;
+            else if (deg < 112) gi = CH_PIPE;
+            else gi = CH_BSLASH;
           } else if (kd === KIND_ROSE_EDGE || kd === KIND_ROSE_RED_EDGE || kd === KIND_ROSE_WHITE_EDGE) {
             const lL = aL ? (rBuf[idx - 1] * 77 + gBuf[idx - 1] * 150 + bBuf[idx - 1] * 29) >> 8 : 0;
             const lR = aR ? (rBuf[idx + 1] * 77 + gBuf[idx + 1] * 150 + bBuf[idx + 1] * 29) >> 8 : 0;
@@ -1712,6 +1923,38 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
           frameData[off]     = (r * a + frameData[off]     * inv + 128) >> 8;
           frameData[off + 1] = (g * a + frameData[off + 1] * inv + 128) >> 8;
           frameData[off + 2] = (b * a + frameData[off + 2] * inv + 128) >> 8;
+        }
+      }
+    }
+
+    if (floretCount > 0) {
+      const fMinX = bbPadX;
+      const fMaxX = frameW - 1 - bbPadX;
+      const fMinY = bbPadY;
+      const fMaxY = frameH - 1 - bbPadY;
+      for (let i = 0; i < floretCount; i++) {
+        if (floretVis[i] === 0) continue;
+        const sxRaw = (floretSX[i] + 0.5) | 0;
+        const syRaw = (floretSY[i] + 0.5) | 0;
+        if (sxRaw < fMinX || sxRaw > fMaxX || syRaw < fMinY || syRaw > fMaxY) continue;
+        if (sxRaw - bbPadX < curFx0) curFx0 = sxRaw - bbPadX;
+        if (sxRaw + bbPadX > curFx1) curFx1 = sxRaw + bbPadX;
+        if (syRaw - bbPadY < curFy0) curFy0 = syRaw - bbPadY;
+        if (syRaw + bbPadY > curFy1) curFy1 = syRaw + bbPadY;
+        const bi = BB_CHAR_MAP[floretGlyph[i]] ?? 0;
+        const fdx = bbSpriteDX[bi];
+        const fdy = bbSpriteDY[bi];
+        const fal = bbSpriteAlpha[bi];
+        const flen = fal.length;
+        const rr = floretR[i], gg = floretG[i], bb = floretB[i];
+        const alMul = floretAlpha[i];
+        for (let k = 0; k < flen; k++) {
+          const a = (fal[k] * alMul + 0.5) | 0;
+          const off = ((syRaw + fdy[k]) * frameW + (sxRaw + fdx[k])) << 2;
+          const inv = 255 - a;
+          frameData[off]     = (rr * a + frameData[off]     * inv + 128) >> 8;
+          frameData[off + 1] = (gg * a + frameData[off + 1] * inv + 128) >> 8;
+          frameData[off + 2] = (bb * a + frameData[off + 2] * inv + 128) >> 8;
         }
       }
     }
@@ -1905,6 +2148,8 @@ export function createFloraEngine(initialWidth = 1440, initialHeight = 900) {
     triggerOrbitReset,
     pushAnchor,
     pushDewdrop,
+    drawBranchlet3D,
+    pushDepthFloret,
     computeHullBounds,
     getOrbit,
     getBloomAnchors,

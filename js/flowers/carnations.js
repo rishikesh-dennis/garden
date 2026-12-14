@@ -4,6 +4,10 @@ import {
   KIND_BG,
   KIND_CARN_PETAL,
   KIND_CARN_EDGE,
+  KIND_CARN_GOLD_PETAL,
+  KIND_CARN_GOLD_EDGE,
+  KIND_LILAC_PETAL,
+  KIND_LILAC_EDGE,
   KIND_CALYX,
   KEY_DIR,
   RIM_DIR,
@@ -219,6 +223,97 @@ export const PINK_CARN_THEME = {
   pollenOffset: 3,
 };
 
+const GOLD_CARN_PALETTE = {
+  stops: [
+    [168, 92, 12],   // honey-amber deep core shadow
+    [217, 132, 22],  // warm marigold fold
+    [245, 178, 52],  // sunlit champagne-gold midtone
+    [253, 220, 108], // soft butter-gold ruffle
+    [254, 245, 196], // luminous ivory-cream crest
+  ],
+  rimRgb: [255, 250, 220],
+  rimMix: 0.90,
+  toothRgb: [255, 253, 238],
+  toothMix: 0.96,
+  striaWeight: 0.42,
+  grooveRgb: [194, 120, 24],
+  grooveMix: 0.16,
+  warmCore: null,
+  petalKind: KIND_CARN_GOLD_PETAL,
+  edgeKind: KIND_CARN_GOLD_EDGE,
+};
+
+const LAVENDER_CARN_PALETTE = {
+  stops: [
+    [107, 46, 168],  // deep violet-plum inner crease
+    [147, 82, 212],  // rich orchid fold
+    [186, 134, 244], // luminous pastel lavender blade
+    [218, 186, 252], // soft lilac ruffle
+    [243, 232, 255], // pearl-lilac outer body
+  ],
+  rimRgb: [248, 240, 255],
+  rimMix: 0.88,
+  toothRgb: [253, 248, 255],
+  toothMix: 0.95,
+  striaWeight: 0.42,
+  grooveRgb: [134, 68, 194],
+  grooveMix: 0.15,
+  warmCore: null,
+  petalKind: KIND_LILAC_PETAL,
+  edgeKind: KIND_LILAC_EDGE,
+};
+
+let _goldCarnTextures = null;
+let _lavenderCarnTextures = null;
+export function getGoldCarnTheme() {
+  if (!_goldCarnTextures) _goldCarnTextures = buildCarnationTextures(GOLD_CARN_PALETTE);
+  return {
+    textures: _goldCarnTextures,
+    petalKind: KIND_CARN_GOLD_PETAL,
+    edgeKind: KIND_CARN_GOLD_EDGE,
+    throatRgb: [176, 98, 16],
+    sssRgb: [255, 246, 200],
+    sssMix: 0.18,
+    litMinLo: 0.78,
+    litMinHi: 0.84,
+    litBase: 0.93,
+    litKey: 0.22,
+    litMax: 1.15,
+    pocketAOFloor: 0.84,
+    pocketAOSpan: 0.22,
+    tierAOStrength: 0.04,
+    calyxDeep: [56, 108, 66],
+    calyxMid: [88, 146, 94],
+    calyxHigh: [136, 194, 138],
+    glaucousStem: true,
+    pollenOffset: 18,
+  };
+}
+export function getLavenderCarnTheme() {
+  if (!_lavenderCarnTextures) _lavenderCarnTextures = buildCarnationTextures(LAVENDER_CARN_PALETTE);
+  return {
+    textures: _lavenderCarnTextures,
+    petalKind: KIND_LILAC_PETAL,
+    edgeKind: KIND_LILAC_EDGE,
+    throatRgb: [122, 54, 184],
+    sssRgb: [243, 232, 255],
+    sssMix: 0.16,
+    litMinLo: 0.76,
+    litMinHi: 0.82,
+    litBase: 0.91,
+    litKey: 0.22,
+    litMax: 1.14,
+    pocketAOFloor: 0.84,
+    pocketAOSpan: 0.22,
+    tierAOStrength: 0.03,
+    calyxDeep: COL_CALYX_DEEP,
+    calyxMid: COL_CALYX_MID,
+    calyxHigh: COL_CALYX_HIGH,
+    glaucousStem: true,
+    pollenOffset: 21,
+  };
+}
+
 // 5 Concentric Plump Globular Pom-Pom Whorls
 const CARN_TIERS = [
   { count: 7, rMid: 0.70, yMid: 0.52, rEnd: 0.78, yEnd: 0.34, fanArc: 0.74, cFreq: 3.0, cAmp: 0.095, twist: 0.26, delay: 0.00, span: 0.58, uS: 3, vS: 5 },
@@ -226,6 +321,13 @@ const CARN_TIERS = [
   { count: 5, rMid: 0.60, yMid: 0.82, rEnd: 0.66, yEnd: 0.92, fanArc: 0.78, cFreq: 3.5, cAmp: 0.114, twist: 0.38, delay: 0.19, span: 0.68, uS: 3, vS: 5 },
   { count: 4, rMid: 0.40, yMid: 0.96, rEnd: 0.46, yEnd: 1.12, fanArc: 0.84, cFreq: 3.0, cAmp: 0.110, twist: 0.44, delay: 0.28, span: 0.66, uS: 3, vS: 4 },
   { count: 3, rMid: 0.18, yMid: 1.02, rEnd: 0.26, yEnd: 1.20, fanArc: 0.94, cFreq: 2.5, cAmp: 0.104, twist: 0.52, delay: 0.36, span: 0.62, uS: 2, vS: 4 },
+];
+
+// Condensed 3-whorl high-speed dome LOD for multi-dozen bouquet arrangements
+const CARN_TIERS_MID = [
+  { count: 5, rMid: 0.74, yMid: 0.54, rEnd: 0.82, yEnd: 0.36, fanArc: 1.06, cFreq: 2.5, cAmp: 0.098, twist: 0.28, delay: 0.00, span: 0.58, uS: 2, vS: 3 },
+  { count: 4, rMid: 0.68, yMid: 0.76, rEnd: 0.76, yEnd: 0.76, fanArc: 1.12, cFreq: 2.5, cAmp: 0.108, twist: 0.36, delay: 0.14, span: 0.65, uS: 2, vS: 3 },
+  { count: 3, rMid: 0.24, yMid: 1.00, rEnd: 0.34, yEnd: 1.18, fanArc: 1.14, cFreq: 2.0, cAmp: 0.106, twist: 0.48, delay: 0.28, span: 0.62, uS: 2, vS: 2 },
 ];
 
 // Standalone 8-bloom Light-Pink Carnation cluster
@@ -583,70 +685,13 @@ export const BQ_CARN_LEAVES_SPEC = [
   { stemIndex: 6, t: 0.46, side: 1, yaw: 0.26, len: 0.15, width: 0.025, droop: 0.16, delay: 1.14, glaucous: true },
 ];
 
-export function createScene(eng, preset = "solo", options = null) {
-  const isBouquetPreset = preset === "bouquet";
-  const opts = options || {};
-  const sceneMeta = opts.metadata || METADATA;
-  const sceneLayoutProfile = opts.layoutProfile || LAYOUT_PROFILE;
-  const sceneHullPts = opts.hullPts || CARN_HULL_PTS;
-  const defaultTheme = opts.theme || PINK_CARN_THEME;
-  const themesByKey = opts.themesByKey || null;
-  const cBlooms = opts.bloomSpecs || (isBouquetPreset ? BQ_CARN_BLOOMS_SPEC : CARN_BLOOMS_SPEC);
-  const cBuds = opts.budSpecs || (isBouquetPreset ? [] : CARN_BUDS_SPEC);
-  const cLeaves = opts.leafSpecs || (isBouquetPreset ? BQ_CARN_LEAVES_SPEC : CARN_LEAVES_SPEC);
-  const stemFadeBase = opts.stemFadeBase !== undefined ? opts.stemFadeBase : true;
-  const mixedPollenOffset = opts.mixedPollenOffset;
-  const totalStems = cBlooms.length + cBuds.length;
-
-  function resolveTheme(spec) {
-    if (themesByKey && spec && spec.colorKey && themesByKey[spec.colorKey]) {
-      return themesByKey[spec.colorKey];
-    }
-    return defaultTheme;
-  }
-
+export function createCarnationStamp(eng) {
   const {
-    cam,
-    rotOut,
-    projOut,
-    bezOut,
-    nTmp,
-    anchorPosTmp,
-    shadeOut,
-    meshWX,
-    meshWY,
-    meshWZ,
-    meshPX,
-    meshPY,
-    meshPZ,
-    meshNX,
-    meshNY,
-    meshNZ,
-    meshU,
-    meshV,
+    cam, rotOut, projOut, nTmp, shadeOut,
+    meshWX, meshWY, meshWZ, meshPX, meshPY, meshPZ, meshNX, meshNY, meshNZ, meshU, meshV,
   } = eng;
 
-  const carnStemSprings = createSpringArray(totalStems);
-  const carnBloomSprings = createSpringArray(cBlooms.length);
-  const carnWhorlSprings = createSpringArray(cBlooms.length * 5);
-  const carnBudSprings = new Float32Array(cBuds.length * B_STRIDE);
-  const carnLeafSprings = createSpringArray(cLeaves.length);
-  const carnEmitCooldown = new Float32Array(cBlooms.length);
-
-  const carnStemP0 = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const carnStemP1 = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const carnStemP2 = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const carnStemP3 = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const carnStemGrow = new Float32Array(totalStems);
-  const carnCalyxSocket = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const carnHeadActual = Array.from({ length: totalStems }, () => new Float32Array(3));
-  const carnEffPitch = new Float32Array(totalStems);
-  const carnEffYaw = new Float32Array(totalStems);
-  const carnEffRoll = new Float32Array(totalStems);
-  const _cAxisTmp = new Float32Array(3);
-
-  // Hoisted carnation shaders
-  let _activeTheme = defaultTheme;
+  let _activeTheme = PINK_CARN_THEME;
   let _cxA = 0, _cxB = 0, _cxC = 0;
   function shadeCalyxHoisted(w0, w1, w2) {
     const a = _cxA, b = _cxB, c = _cxC;
@@ -750,14 +795,15 @@ export function createScene(eng, preset = "solo", options = null) {
     return true;
   }
 
-  function drawCarnationCalyx(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, bloomOpen, petalPeek, theme = defaultTheme) {
+  function drawCalyx(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, bloomOpen, petalPeek, theme = PINK_CARN_THEME, lod = "hero") {
     if (calyxGrow <= 0.04) return;
+    _activeTheme = theme;
 
     const calyxH = scale * 0.36 * (0.38 + 0.62 * calyxGrow);
     const maxR = scale * 0.146 * (0.36 + 0.64 * calyxGrow);
     const socketR = 0.0086 * clamp(calyxGrow * 2.2, 0.45, 1.0);
-    const uSegs = 6;
-    const tSegs = 12;
+    const uSegs = lod === "mid" ? 3 : 6;
+    const tSegs = lod === "mid" ? 6 : 12;
     const stride = tSegs + 1;
 
     for (let iu = 0; iu <= uSegs; iu++) {
@@ -804,10 +850,10 @@ export function createScene(eng, preset = "solo", options = null) {
       }
     }
 
-    // Overlapping pointed epicalyx bract scales hugging calyx base shoulder
     const bractH = calyxH * 0.44;
-    for (let ib = 0; ib < 4; ib++) {
-      const ang = (ib / 4) * Math.PI * 2 + 0.38;
+    const bractCount = lod === "mid" ? 0 : 4;
+    for (let ib = 0; ib < bractCount; ib++) {
+      const ang = (ib / bractCount) * Math.PI * 2 + 0.38;
       const bR = maxR * 0.68;
       const latA = 0.42;
       const cosB = Math.cos(ang), sinB = Math.sin(ang);
@@ -840,7 +886,6 @@ export function createScene(eng, preset = "solo", options = null) {
       eng.rasterizeTri(meshPX[1], meshPY[1], meshPZ[1], meshPX[3], meshPY[3], meshPZ[3], meshPX[2], meshPY[2], meshPZ[2], shadeCalyxHoisted);
     }
 
-    // Tightly furled petal tuft peeking out of calyx rim when swelling
     if (petalPeek > 0.03 && bloomOpen <= 0.08) {
       const peekH = scale * (0.20 + 0.22 * petalPeek);
       const peekR = maxR * (0.64 + 0.34 * petalPeek);
@@ -872,8 +917,7 @@ export function createScene(eng, preset = "solo", options = null) {
     }
   }
 
-  function drawCarnationBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, whorlBaseIdx, time) {
-    const theme = resolveTheme(spec);
+  function drawBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, whorlSprings, whorlBaseIdx, time, theme = PINK_CARN_THEME, lod = "hero") {
     _activeTheme = theme;
     const scale = spec.scale;
     const p = spec.pitch + windPitch;
@@ -881,17 +925,17 @@ export function createScene(eng, preset = "solo", options = null) {
     const rRoll = spec.roll;
     const petalPeek = smoothstep(0.45, 0.98, calyxGrow);
 
-    drawCarnationCalyx(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, openProgress, petalPeek, theme);
+    drawCalyx(wx0, wy0, wz0, scale, p, y, rRoll, calyxGrow, openProgress, petalPeek, theme, lod);
     if (openProgress <= 0.01) return;
 
-    // Recessed warm-rose calyx throat disc
     const cupR = scale * 0.135;
     rotateEulerInto(0, scale * 0.32, 0, p, y, rRoll, rotOut);
     eng.projectToBufferInto(wx0 + rotOut[0], wy0 + rotOut[1], wz0 + rotOut[2], projOut);
     const tcX = projOut[0], tcY = projOut[1], tcZ = projOut[2];
-    for (let ic = 0; ic < 6; ic++) {
-      const th0 = (ic / 6) * Math.PI * 2;
-      const th1 = ((ic + 1) / 6) * Math.PI * 2;
+    const cupSegs = lod === "mid" ? 5 : 6;
+    for (let ic = 0; ic < cupSegs; ic++) {
+      const th0 = (ic / cupSegs) * Math.PI * 2;
+      const th1 = ((ic + 1) / cupSegs) * Math.PI * 2;
       rotateEulerInto(Math.cos(th0) * cupR, scale * 0.35, Math.sin(th0) * cupR, p, y, rRoll, rotOut);
       eng.projectToBufferInto(wx0 + rotOut[0], wy0 + rotOut[1], wz0 + rotOut[2], nTmp);
       const ax = nTmp[0], ay = nTmp[1], az = nTmp[2];
@@ -902,23 +946,28 @@ export function createScene(eng, preset = "solo", options = null) {
 
     const { cellW, cellH } = eng.getCellPitch();
     const isSmall = scale < 0.142;
+    const tiers = lod === "mid" ? CARN_TIERS_MID : CARN_TIERS;
+    const nTiers = tiers.length;
 
-    for (let ti = 0; ti < CARN_TIERS.length; ti++) {
-      const tier = CARN_TIERS[ti];
+    for (let ti = 0; ti < nTiers; ti++) {
+      const tier = tiers[ti];
       const tierRaw = clamp((openProgress - tier.delay) / tier.span, 0, 1);
       if (tierRaw <= 0.01) continue;
       const tierOpen = tierRaw * tierRaw * (3 - 2 * tierRaw) * 0.42 + easeOutCubic(tierRaw) * 0.58;
 
-      const wOff = (whorlBaseIdx + ti) * S_STRIDE;
-      const wSpX = carnWhorlSprings[wOff];
-      const wSpY = carnWhorlSprings[wOff + 1];
-      const wSpZ = carnWhorlSprings[wOff + 2];
-      const wBend = carnWhorlSprings[wOff + 6];
+      let wSpX = 0, wSpY = 0, wSpZ = 0, wBend = 0;
+      if (whorlSprings) {
+        const wOff = (whorlBaseIdx + ti) * S_STRIDE;
+        wSpX = whorlSprings[wOff];
+        wSpY = whorlSprings[wOff + 1];
+        wSpZ = whorlSprings[wOff + 2];
+        wBend = whorlSprings[wOff + 6];
+      }
 
       const uSegs = tier.uS;
-      const vSegs = isSmall && tier.vS > 4 ? tier.vS - 1 : tier.vS;
+      const vSegs = (lod === "hero" && isSmall && tier.vS > 4) ? tier.vS - 1 : tier.vS;
       const stride = vSegs + 1;
-      _cTierFrac = ti / 4;
+      _cTierFrac = ti / Math.max(nTiers - 1, 1);
 
       for (let pi = 0; pi < tier.count; pi++) {
         const jitPhi = (hash2D(pi, ti, spec.seed) - 0.5) * 0.28;
@@ -1022,15 +1071,74 @@ export function createScene(eng, preset = "solo", options = null) {
     }
   }
 
-  function drawCarnationBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0) {
+  function drawBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0, theme = PINK_CARN_THEME) {
     if (swellGrow <= 0.04) return;
-    const theme = resolveTheme(spec);
     _activeTheme = theme;
     const p = spec.pitch + windPitch;
     const y = spec.yaw + windYaw;
     const rRoll = spec.roll + rollOffset;
     const petalPeek = smoothstep(0.28, 0.96, swellGrow);
-    drawCarnationCalyx(wx0, wy0, wz0, spec.scale, p, y, rRoll, swellGrow, 0.04, petalPeek * 0.95, theme);
+    drawCalyx(wx0, wy0, wz0, spec.scale, p, y, rRoll, swellGrow, 0.04, petalPeek * 0.95, theme, "hero");
+  }
+
+  return { drawBloom, drawBud };
+}
+
+export function createScene(eng, preset = "solo", options = null) {
+  const isBouquetPreset = preset === "bouquet";
+  const opts = options || {};
+  const sceneMeta = opts.metadata || METADATA;
+  const sceneLayoutProfile = opts.layoutProfile || LAYOUT_PROFILE;
+  const sceneHullPts = opts.hullPts || CARN_HULL_PTS;
+  const defaultTheme = opts.theme || PINK_CARN_THEME;
+  const themesByKey = opts.themesByKey || null;
+  const cBlooms = opts.bloomSpecs || (isBouquetPreset ? BQ_CARN_BLOOMS_SPEC : CARN_BLOOMS_SPEC);
+  const cBuds = opts.budSpecs || (isBouquetPreset ? [] : CARN_BUDS_SPEC);
+  const cLeaves = opts.leafSpecs || (isBouquetPreset ? BQ_CARN_LEAVES_SPEC : CARN_LEAVES_SPEC);
+  const stemFadeBase = opts.stemFadeBase !== undefined ? opts.stemFadeBase : true;
+  const mixedPollenOffset = opts.mixedPollenOffset;
+  const totalStems = cBlooms.length + cBuds.length;
+
+  function resolveTheme(spec) {
+    if (themesByKey && spec && spec.colorKey && themesByKey[spec.colorKey]) {
+      return themesByKey[spec.colorKey];
+    }
+    return defaultTheme;
+  }
+
+  const carnStamp = createCarnationStamp(eng);
+  const {
+    rotOut,
+    projOut,
+    bezOut,
+    anchorPosTmp,
+  } = eng;
+
+  const carnStemSprings = createSpringArray(totalStems);
+  const carnBloomSprings = createSpringArray(cBlooms.length);
+  const carnWhorlSprings = createSpringArray(cBlooms.length * 5);
+  const carnBudSprings = new Float32Array(cBuds.length * B_STRIDE);
+  const carnLeafSprings = createSpringArray(cLeaves.length);
+  const carnEmitCooldown = new Float32Array(cBlooms.length);
+
+  const carnStemP0 = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const carnStemP1 = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const carnStemP2 = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const carnStemP3 = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const carnStemGrow = new Float32Array(totalStems);
+  const carnCalyxSocket = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const carnHeadActual = Array.from({ length: totalStems }, () => new Float32Array(3));
+  const carnEffPitch = new Float32Array(totalStems);
+  const carnEffYaw = new Float32Array(totalStems);
+  const carnEffRoll = new Float32Array(totalStems);
+  const _cAxisTmp = new Float32Array(3);
+
+  function drawCarnationBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, whorlBaseIdx, time) {
+    carnStamp.drawBloom(wx0, wy0, wz0, spec, calyxGrow, openProgress, windPitch, windYaw, carnWhorlSprings, whorlBaseIdx, time, resolveTheme(spec), "hero");
+  }
+
+  function drawCarnationBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset = 0) {
+    carnStamp.drawBud(wx0, wy0, wz0, spec, swellGrow, windPitch, windYaw, rollOffset, resolveTheme(spec));
   }
 
   function update(info, interaction) {
