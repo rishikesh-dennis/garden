@@ -78,7 +78,7 @@ export const PASSKEYS_DATA = {
     url: "christmas.html",
     label: "christmas",
   },
-  myuniverse: {
+  ouruniverse: {
     type: "route",
     url: "polaroids.html",
     label: "my universe",
@@ -2365,7 +2365,8 @@ function makeLocketPortal(canvas, notes, onOutside) {
   const feedback = form.querySelector(".locket-feedback");
   const unlock = form.querySelector('[type="submit"]');
   const UNLOCKED_PASSKEYS_KEY = "garden_unlocked_passkeys";
-  const CONSTELLATION_KEYS = ["us4ever", "always", "stargazer", "xmasr&n", "myuniverse"];
+  const LEGACY_UNIVERSE_KEY = "my" + "universe";
+  const CONSTELLATION_KEYS = ["us4ever", "always", "stargazer", "xmasr&n", "ouruniverse"];
   let item = null, closeTimer = 0;
   let cards = [], cardIndex = 0;
   let shake = null, unlockTimer = 0, routeFade = null, canvasFade = null;
@@ -2374,7 +2375,21 @@ function makeLocketPortal(canvas, notes, onOutside) {
     try {
       const stored = JSON.parse(localStorage.getItem(UNLOCKED_PASSKEYS_KEY));
       if (!Array.isArray(stored)) return new Set();
-      return new Set(stored.map(v => String(v).trim().toLowerCase()).filter(Boolean));
+      let migrated = false;
+      const keys = new Set();
+      for (const raw of stored) {
+        let key = String(raw).trim().toLowerCase();
+        if (!key) continue;
+        if (key === LEGACY_UNIVERSE_KEY) {
+          key = "ouruniverse";
+          migrated = true;
+        }
+        keys.add(key);
+      }
+      if (migrated) {
+        localStorage.setItem(UNLOCKED_PASSKEYS_KEY, JSON.stringify([...keys]));
+      }
+      return keys;
     } catch {
       return new Set();
     }

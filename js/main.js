@@ -22,7 +22,7 @@ const FLOWER_PASSKEY_SECRETS = {
     message: "a pink petal settles with a whisper",
   },
   "carnations-white": {
-    passkey: "myuniverse",
+    passkey: "ouruniverse",
     message: "a white petal drifts down with a secret",
   },
   "roses-red": {
@@ -100,9 +100,12 @@ function resetFlowerClue() {
 
 function rememberDiscovery(passkey) {
   try {
+    const legacyKey = "my" + "universe";
     const stored = JSON.parse(localStorage.getItem(DISCOVERED_PASSKEYS_STORAGE));
-    const keys = new Set(Array.isArray(stored) ? stored : []);
-    keys.add(passkey);
+    const keys = new Set(
+      (Array.isArray(stored) ? stored : []).map((k) => (k === legacyKey ? "ouruniverse" : k))
+    );
+    keys.add(passkey === legacyKey ? "ouruniverse" : passkey);
     localStorage.setItem(DISCOVERED_PASSKEYS_STORAGE, JSON.stringify([...keys]));
   } catch {
     // Storage can be disabled while the flower and its clue are still usable.
