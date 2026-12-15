@@ -42,6 +42,7 @@ export const POLAROID_OVERRIDES = {
     title: "wifey",
     date: "oct 17, 2026 · 04:34 pm",
     location: "mangalore",
+    film: "vintage",
   },
   11: {
     id: "polaroid-11",
@@ -60,6 +61,15 @@ export const POLAROIDS_DATA = [
     src: "assets/polaroids/2.jpg",
   },
 ];
+
+function normalizeFilmLook(look) {
+  if (!look) return null;
+  const v = String(look).trim().toLowerCase();
+  if (v === "bw" || v === "b&w") return "bw";
+  if (v === "vintage") return "vintage";
+  if (v === "colour" || v === "color") return "colour";
+  return null;
+}
 
 function buildCandidateUrls(src) {
   const clean = String(src || "").trim();
@@ -117,6 +127,7 @@ export async function resolvePolaroidsList(entries = null) {
     location: override?.location ?? manifestMeta?.location ?? "",
     camera: override?.camera ?? manifestMeta?.camera ?? "",
     caption: override?.caption ?? manifestMeta?.caption ?? "",
+    film: normalizeFilmLook(override?.film ?? manifestMeta?.film) || "",
     naturalWidth: img.naturalWidth,
     naturalHeight: img.naturalHeight,
   }));
@@ -151,6 +162,7 @@ export function createPolaroidViewer(elements, options = {}) {
   let activeIndex = 0;
   let isFlipped = false;
   let filmLook = "colour"; // "colour" | "bw" | "vintage"
+  let baseFilmLook = "colour";
   let isTransitioning = false;
   let transitionTimer = 0;
   let titleShowTimer = 0;
@@ -423,10 +435,21 @@ export function createPolaroidViewer(elements, options = {}) {
     setFlipped(!isFlipped);
   }
 
+  function getSlideDefaultFilm(item) {
+    return normalizeFilmLook(item?.film ?? item?.override?.film ?? item?.manifestMeta?.film);
+  }
+
+  function applySlideFilm(item) {
+    filmLook = getSlideDefaultFilm(item) || baseFilmLook;
+    applyCardLooks();
+  }
+
   function setFilmLook(look) {
-    if (look === "bw" || look === "b&w") filmLook = "bw";
-    else if (look === "vintage") filmLook = "vintage";
-    else filmLook = "colour";
+    const normalized = normalizeFilmLook(look) || "colour";
+    filmLook = normalized;
+    if (!getSlideDefaultFilm(slides[activeIndex])) {
+      baseFilmLook = normalized;
+    }
     applyCardLooks();
   }
 
@@ -449,6 +472,7 @@ export function createPolaroidViewer(elements, options = {}) {
       gimbal.reset(0.2);
 
       const nextItem = slides[activeIndex];
+      applySlideFilm(nextItem);
       applySlideContent(nextItem);
 
       slideWrapEl.classList.remove("is-exiting-left", "is-exiting-right");
@@ -689,7 +713,7 @@ export function createPolaroidViewer(elements, options = {}) {
     }
     activeIndex = 0;
     setFlipped(false);
-    applyCardLooks();
+    applySlideFilm(slides[0]);
     await ensureSlideExif(slides[0]);
     applySlideContent(slides[0]);
     showFloatingTitle(slides[0].title || "");
