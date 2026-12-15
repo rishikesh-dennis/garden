@@ -18,12 +18,12 @@ import {
 // PASSKEYS_DATA in home-heart.js. Other colors never inherit a species' clue.
 const FLOWER_PASSKEY_SECRETS = {
   carnations: {
-    passkey: "us4ever",
+    passkey: "ouruniverse",
     message: "a pink petal settles with a whisper",
   },
-  "carnations-white": {
-    passkey: "ouruniverse",
-    message: "a white petal drifts down with a secret",
+  "lilies-pink": {
+    passkey: "us4ever",
+    message: "a pink lily petal settles with a whisper",
   },
   "roses-red": {
     passkey: "always",

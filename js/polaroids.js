@@ -17,7 +17,36 @@ export const POLAROID_OVERRIDES = {
     id: "polaroid-2",
     title: "my favorite place",
     date: "2026 · 11 · 02",
-    location: "vellore",
+    location: "mangalore",
+  },
+  4: {
+    id: "polaroid-4",
+    title: "first time at a temple together",
+  },
+  7: {
+    id: "polaroid-7",
+    title: "bleh",
+  },
+  8: {
+    id: "polaroid-8",
+    title: "Your Vava",
+  },
+  9: {
+    id: "polaroid-9",
+    title: "My Vava",
+    date: "oct 20, 2026 · 10:30 am",
+    location: "mangalore",
+  },
+  10: {
+    id: "polaroid-10",
+    title: "wifey",
+    date: "oct 17, 2026 · 04:34 pm",
+    location: "mangalore",
+  },
+  11: {
+    id: "polaroid-11",
+    date: "oct 18, 2026 · 06:10 pm",
+    location: "mangalore",
   },
 };
 
@@ -213,7 +242,7 @@ export function createPolaroidViewer(elements, options = {}) {
       titleHideTimer = 0;
       titleEl.classList.remove("is-visible");
       titleEl.classList.add("is-vanishing");
-    }, 2350);
+    }, 4850);
   }
 
   function getResolvedMeta(item) {
@@ -228,14 +257,96 @@ export function createPolaroidViewer(elements, options = {}) {
     };
   }
 
+  function ensureBackStampStyles() {
+    const STYLE_ID = "polaroid-back-stamp-fix-styles";
+    if (typeof document === "undefined" || document.getElementById(STYLE_ID)) return;
+    const style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = `
+      #polaroid-back.polaroid-face {
+        padding: 14px 16px 72px;
+      }
+      #polaroid-back .polaroid-back-backing {
+        width: 100%;
+        aspect-ratio: auto;
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+      #polaroid-back .polaroid-back-stamp {
+        left: 16px;
+        right: 16px;
+        bottom: 12px;
+        gap: 3px;
+      }
+      #polaroid-back .stamp-line {
+        font-size: 10.5px;
+        line-height: 1.32;
+        letter-spacing: 0.12em;
+      }
+      #polaroid-back .stamp-line.is-stacked {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+      }
+      #polaroid-back .stamp-line.is-stacked #back-date,
+      #polaroid-back .stamp-line.is-stacked #back-location {
+        display: block;
+      }
+      #polaroid-back .stamp-line.is-stacked .stamp-sep {
+        display: none;
+      }
+      #polaroid-back .stamp-caption {
+        font-size: 9px;
+        line-height: 1.28;
+      }
+      #polaroid-back .stamp-camera {
+        font-size: 8.4px;
+        line-height: 1.24;
+      }
+      @media (max-width: 640px) {
+        #polaroid-back.polaroid-face {
+          padding: 12px 14px 66px;
+        }
+        #polaroid-back .polaroid-back-stamp {
+          left: 14px;
+          right: 14px;
+          bottom: 10px;
+          gap: 2px;
+        }
+        #polaroid-back .stamp-line {
+          font-size: 9.8px;
+          line-height: 1.32;
+          letter-spacing: 0.11em;
+        }
+        #polaroid-back .stamp-caption {
+          font-size: 8.8px;
+          line-height: 1.26;
+        }
+        #polaroid-back .stamp-camera {
+          font-size: 8.1px;
+          line-height: 1.24;
+        }
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  ensureBackStampStyles();
+
   function renderBackStamp(item) {
     if (!item) return;
     const { date: dateText, location: locText, camera: camText, caption: capText } = getResolvedMeta(item);
     if (backDateEl) backDateEl.textContent = dateText;
     if (backLocationEl) backLocationEl.textContent = locText;
     if (backStampLineEl) {
+      const hasBoth = Boolean(dateText && locText);
+      const shouldStack =
+        hasBoth &&
+        (dateText.includes(":") || dateText.length + locText.length > 24);
+      backStampLineEl.classList.toggle("is-stacked", shouldStack);
       const sep = backStampLineEl.querySelector(".stamp-sep");
-      if (sep) sep.hidden = !(dateText && locText);
+      if (sep) sep.hidden = !hasBoth || shouldStack;
       backStampLineEl.hidden = !(dateText || locText);
     }
     if (backCaptionEl) {

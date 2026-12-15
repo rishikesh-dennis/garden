@@ -1,7 +1,22 @@
 (function () {
   "use strict";
 
+  const RELEASE_EPOCH = "2026-12-25-v1";
+  const EPOCH_STORAGE_KEY = "garden_release_epoch";
+  try {
+    if (window.localStorage.getItem(EPOCH_STORAGE_KEY) !== RELEASE_EPOCH) {
+      const keys = Object.keys(window.localStorage);
+      for (let i = 0; i < keys.length; i++) {
+        if (keys[i].startsWith("garden_")) {
+          window.localStorage.removeItem(keys[i]);
+        }
+      }
+      window.localStorage.setItem(EPOCH_STORAGE_KEY, RELEASE_EPOCH);
+    }
+  } catch (_) {}
+
   const STORAGE_KEY = "garden_sound_enabled";
+  const STEP_STORAGE_KEY = "garden_sound_step";
   const STYLE_ID = "garden-sound-styles";
   const TOGGLE_ID = "garden-sound-toggle";
 
@@ -29,7 +44,8 @@
 
   function readPref() {
     try {
-      return window.localStorage.getItem(STORAGE_KEY) === "true";
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      return raw === "true" || raw === "1";
     } catch {
       return false;
     }
@@ -72,10 +88,46 @@
   let nextStepTime = 0;
   let chordIdx = 0;
   let stepIdx = 0;
+  let lastAudioState = "";
   let toggleBtn = null;
   let notesScheduled = 0;
   let chimesPlayed = 0;
   let resumeHookAttached = false;
+
+  function loadSavedStep() {
+    try {
+      const raw = window.sessionStorage.getItem(STEP_STORAGE_KEY);
+      if (raw === null) return;
+      const total = CHORDS.reduce((sum, chord) => sum + chord.length, 0);
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || total <= 0) return;
+      let idx = ((parsed % total) + total) % total;
+      for (let ci = 0; ci < CHORDS.length; ci++) {
+        if (idx < CHORDS[ci].length) {
+          chordIdx = ci;
+          stepIdx = idx;
+          return;
+        }
+        idx -= CHORDS[ci].length;
+      }
+    } catch {
+      // Session storage may be unavailable in strict privacy contexts.
+    }
+  }
+
+  function saveCurrentStep() {
+    try {
+      let flat = stepIdx;
+      for (let ci = 0; ci < chordIdx; ci++) {
+        flat += CHORDS[ci].length;
+      }
+      window.sessionStorage.setItem(STEP_STORAGE_KEY, String(flat));
+    } catch {
+      // Session storage may be unavailable in strict privacy contexts.
+    }
+  }
+
+  loadSavedStep();
 
   function buildPinkNoiseBuffer(audioCtx) {
     // 1.5s Paul Kellet refined pink-noise buffer generated once per AudioContext
@@ -267,6 +319,17 @@
 
       pinkNoiseBuffer = buildPinkNoiseBuffer(ctx);
 
+      lastAudioState = ctx.state;
+      ctx.addEventListener("statechange", () => {
+        if (!ctx) return;
+        const prevState = lastAudioState;
+        lastAudioState = ctx.state;
+        if (enabled && ctx.state === "running" && (prevState !== "running" || !schedulerTimer)) {
+          fadeMaster(true);
+          startScheduler(false);
+        }
+      });
+
       masterGain.connect(ctx.destination);
       return true;
     } catch {
@@ -398,12 +461,13 @@
       stepIdx = 0;
       chordIdx = (chordIdx + 1) % CHORDS.length;
     }
+    saveCurrentStep();
   }
 
   function schedulerTick() {
     if (!enabled || !ctx || ctx.state !== "running") return;
-    if (nextStepTime < ctx.currentTime + 0.02) {
-      nextStepTime = ctx.currentTime + 0.04;
+    if (nextStepTime < ctx.currentTime + 0.015) {
+      nextStepTime = ctx.currentTime + 0.02;
     }
     while (nextStepTime < ctx.currentTime + SCHEDULE_AHEAD_SEC) {
       scheduleArpeggioStep(nextStepTime);
@@ -413,10 +477,10 @@
     }
   }
 
-  function startScheduler() {
+  function startScheduler(immediate = false) {
     if (!ctx) return;
-    if (nextStepTime < ctx.currentTime + 0.02) {
-      nextStepTime = ctx.currentTime + 0.05;
+    if (immediate || !schedulerTimer || nextStepTime < ctx.currentTime + 0.015) {
+      nextStepTime = ctx.currentTime + 0.02;
     }
     schedulerTick();
     if (!schedulerTimer) {
@@ -448,7 +512,7 @@
     if (!ensureAudioGraph() || !ctx) return Promise.resolve(false);
     fadeMaster(true);
     if (ctx.state === "running") {
-      startScheduler();
+      startScheduler(false);
       return Promise.resolve(true);
     }
     return ctx
@@ -456,7 +520,7 @@
       .then(() => {
         if (enabled && ctx && ctx.state === "running") {
           fadeMaster(true);
-          startScheduler();
+          startScheduler(false);
           return true;
         }
         return false;
@@ -467,8 +531,12 @@
   function unlockFromGesture() {
     if (!enabled) return Promise.resolve(false);
     if (!ensureAudioGraph() || !ctx) return Promise.resolve(false);
-    // Silent 1-sample unlock prime for iOS Safari / WebKit when resuming on first brush touch
-    if (ctx.state !== "running") {
+    if (ctx.state === "running" && schedulerTimer) {
+      return Promise.resolve(true);
+    }
+    const wasRunning = ctx.state === "running";
+    // Silent 1-sample unlock prime for iOS Safari / WebKit when resuming on first gesture
+    if (!wasRunning) {
       try {
         const silentBuf = ctx.createBuffer(1, 1, ctx.sampleRate);
         const silentSrc = ctx.createBufferSource();
@@ -494,10 +562,13 @@
       if (event.target?.closest?.(`#${TOGGLE_ID}`)) return;
       unlockFromGesture();
     };
-    window.addEventListener("pointerdown", onGesture, { capture: true, passive: true });
     window.addEventListener("touchstart", onGesture, { capture: true, passive: true });
     window.addEventListener("touchend", onGesture, { capture: true, passive: true });
+    window.addEventListener("pointerdown", onGesture, { capture: true, passive: true });
+    window.addEventListener("pointerup", onGesture, { capture: true, passive: true });
+    window.addEventListener("mousedown", onGesture, { capture: true, passive: true });
     window.addEventListener("keydown", onGesture, { capture: true, passive: true });
+    window.addEventListener("click", onGesture, { capture: true, passive: true });
   }
 
   function setEnabled(next) {
@@ -997,6 +1068,8 @@
       audioState: ctx ? ctx.state : "uninitialized",
       notesScheduled,
       chimesPlayed,
+      chordIdx,
+      stepIdx,
       foleySoundsPlayed,
       activeFoleyVoices: ctx ? pruneActiveVoices(activeFoleyEnds, ctx.currentTime) : 0,
       foleyCounts: { ...foleyCounts },
@@ -1013,6 +1086,9 @@
   }
 
   window.addEventListener("pagehide", () => {
+    if (notesScheduled > 0) {
+      saveCurrentStep();
+    }
     stopScheduler();
     if (ctx && ctx.state === "running") {
       fadeMaster(false);
@@ -1022,7 +1098,8 @@
   window.addEventListener("pageshow", (event) => {
     enabled = readPref();
     updateButtonUI();
-    if (event.persisted && enabled) {
+    if (enabled && (event.persisted || !schedulerTimer)) {
+      loadSavedStep();
       activateAudio();
     }
   });
